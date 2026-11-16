@@ -14,6 +14,8 @@
     button, a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 13px; border: 0; font: 600 16px system-ui, sans-serif; cursor: pointer; text-decoration: none; margin: 6px 4px 0; }
     button { background: var(--brand); color: #fff; }
     a.btn { background: #dc2626; color: #fff; }
+    a.btn.update { background: var(--brand); }
+    [hidden] { display: none !important; }
     .icon { width: 56px; height: 56px; border-radius: 16px; display: inline-grid; place-items: center; background: #fdecec; color: #dc2626; font-size: 28px; }
   </style>
 </head>
@@ -23,13 +25,27 @@
     <h1>Can't reach the server</h1>
     <p>Rider Requests needs a connection the first time it opens on this phone, to sign in and download your jobs.</p>
     <p>Once you have signed in once, the app opens and works without a connection: your jobs, collections, drop-offs and emergency reports are kept on the phone and sync later.</p>
-    <button onclick="location.href = (window.__rrUrl || '/')">Try again</button>
+    <button id="retry" onclick="location.href = (window.__rrUrl || '/')">Try again</button>
+    <a class="btn update" id="update" href="market://details?id=com.google.android.webview" hidden>Update in Play Store</a>
     <a class="btn" href="tel:999">Emergency: call 999</a>
   </div>
   <script src="app-url.js"></script>
   <script>
+    // The app needs Android System WebView 111+ (capacitor.config.json android.minWebViewVersion). Older ones land here
+    // too, so say what to do instead of "can't reach the server". Plain ES5 on purpose: this must run on old WebViews.
+    (function () {
+      var m = /Chrome\/(\d+)/.exec(navigator.userAgent);
+      if (!m || +m[1] >= 111) return;
+      document.querySelector('h1').textContent = 'Please update Android System WebView';
+      var ps = document.querySelectorAll('.card p');
+      ps[0].textContent = 'This phone has an old version (' + m[1] + ') of Android System WebView, the part of Android that Rider Requests runs in.';
+      ps[1].textContent = 'Open the Play Store, update "Android System WebView" (and Google Chrome if listed), then open Rider Requests again.';
+      document.getElementById('update').hidden = false;
+      document.getElementById('retry').textContent = 'I have updated';
+      window.__rrOldWebView = true;
+    })();
     // Retry automatically when the connection returns.
-    window.addEventListener('online', () => { location.href = window.__rrUrl || '/'; });
+    window.addEventListener('online', function () { if (!window.__rrOldWebView) location.href = window.__rrUrl || '/'; });
   </script>
 </body>
 </html>

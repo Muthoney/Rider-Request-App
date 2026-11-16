@@ -14,7 +14,8 @@
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "appendUserAgent": "RiderRequestsAndroid/2.0"
+    "appendUserAgent": "RiderRequestsAndroid/2.0",
+    "minWebViewVersion": 111
   },
   "plugins": {
     "LocalNotifications": {
