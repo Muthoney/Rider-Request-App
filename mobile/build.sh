@@ -2,7 +2,7 @@
 # Builds the Rider Requests Android app.
 #
 #   ./build.sh debug   [APP_URL]   debug APK for internal testing (default APP_URL http://localhost:3000)
-#   ./build.sh release [APP_URL]   signed release APK + Play Store bundle (AAB) (default https://riders.lookmedia.co.ke)
+#   ./build.sh release [APP_URL]   signed release APK + Play Store bundle (AAB) (default https://riders.lookmedia.site)
 #
 # APP_URL must equal the server's APP_ORIGIN. Release builds accept HTTPS only.
 # Optional: put google-services.json (Firebase) next to this script to enable push notifications.
@@ -14,7 +14,7 @@ VERSION_NAME="${VERSION_NAME:-2.0.0}"
 VERSION_CODE="${VERSION_CODE:-200}"
 case "$MODE" in
   debug) APP_URL="${2:-${APP_URL:-http://localhost:3000}}" ;;
-  release) APP_URL="${2:-${APP_URL:-https://riders.lookmedia.co.ke}}" ;;
+  release) APP_URL="${2:-${APP_URL:-https://riders.lookmedia.site}}" ;;
   *) echo "Usage: $0 debug|release [APP_URL]" >&2; exit 1 ;;
 esac
 APP_URL="${APP_URL%/}"

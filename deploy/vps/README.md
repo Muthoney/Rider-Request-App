@@ -10,10 +10,10 @@ Docker volume `rider-requests-data`; backups go to `/opt/rider-requests/backups`
    `cat ~/.ssh/lookmedia_vps.pub`
 3. Note the server's **IPv4 address**.
 
-## 2. Point the domain at it (Hostinger → Domains → lookmedia.co.ke → DNS)
+## 2. Point the domain at it (Hostinger → Domains → lookmedia.site → DNS)
 
 Add an **A** record: name `riders`, value `<server IPv4>`, TTL 300. Don't change any other records
-(the website and email depend on them). Check with `dig +short riders.lookmedia.co.ke`.
+(the website and email depend on them). Check with `dig +short riders.lookmedia.site`.
 
 ## 3. Set up the server (once)
 
@@ -63,7 +63,7 @@ stack, so **don't run `server-setup.sh` or the own-Caddy `compose.yml` there**. 
 
 ```
 DEPLOY_HOST=root@72.62.2.187
-DOMAIN=riders.lookmedia.co.ke
+DOMAIN=riders.lookmedia.site
 STACK=shared
 APP_DIR=/opt/rider-requests-v2
 CONTAINER=rider-requests-v2
@@ -71,7 +71,7 @@ CONTAINER=rider-requests-v2
 
 `deploy.sh` then runs only the app (`compose.shared.yml`, container `rider-requests-v2`, volume
 `rider-requests-v2-data`) on the `available-sites_default` network. The HTTPS route is the
-`riders.lookmedia.co.ke` block in `/opt/availablesites/deploy/Caddyfile`, proxying to `rider-requests-v2:3000`;
+`riders.lookmedia.site` block in `/opt/availablesites/deploy/Caddyfile`, proxying to `rider-requests-v2:3000`;
 after editing it: `docker exec available-sites-caddy-1 caddy reload --config /etc/caddy/Caddyfile`.
 Use `rider-requests-v2` instead of `rider-requests` in the commands below, and `APP_DIR` for paths.
 
@@ -91,5 +91,5 @@ then `docker compose start app`.
 
 ## Android app
 
-The release APK already targets `https://riders.lookmedia.co.ke`. Build it with `mobile/build.sh release`
+The release APK already targets `https://riders.lookmedia.site`. Build it with `mobile/build.sh release`
 once the site is live.

@@ -3,11 +3,11 @@
   "appName": "Rider Requests",
   "webDir": "www",
   "server": {
-    "url": "https://riders.lookmedia.co.ke",
+    "url": "https://riders.lookmedia.site",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
-      "riders.lookmedia.co.ke"
+      "riders.lookmedia.site"
     ]
   },
   "android": {

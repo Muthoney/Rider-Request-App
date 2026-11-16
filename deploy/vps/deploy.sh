@@ -4,7 +4,7 @@
 #   deploy/vps/deploy.sh --skip-tests
 # Settings come from deploy/vps/target.env (git-ignored), e.g.
 #   DEPLOY_HOST=deploy@203.0.113.10
-#   DOMAIN=riders.lookmedia.co.ke
+#   DOMAIN=riders.lookmedia.site
 #   SSH_KEY=~/.ssh/lookmedia_vps
 #   STACK=shared   (optional) app only, behind a Caddy that already runs on the server (compose.shared.yml)
 #   APP_DIR=/opt/rider-requests-v2  CONTAINER=rider-requests-v2   (optional, defaults below)
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 HERE=deploy/vps
 [ -f "$HERE/target.env" ] && . "$HERE/target.env"
 : "${DEPLOY_HOST:?Set DEPLOY_HOST in deploy/vps/target.env (e.g. deploy@203.0.113.10)}"
-DOMAIN=${DOMAIN:-riders.lookmedia.co.ke}
+DOMAIN=${DOMAIN:-riders.lookmedia.site}
 STACK=${STACK:-own}
 APP_DIR=${APP_DIR:-/opt/rider-requests}
 CONTAINER=${CONTAINER:-rider-requests}
