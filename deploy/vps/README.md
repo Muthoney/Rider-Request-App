@@ -12,8 +12,8 @@ Docker volume `rider-requests-data`; backups go to `/opt/rider-requests/backups`
 
 ## 2. Point the domain at it (Hostinger → Domains → lookmedia.co.ke → DNS)
 
-Add an **A** record: name `ride-request`, value `<server IPv4>`, TTL 300. Don't change any other records
-(the website and email depend on them). Check with `dig +short ride-request.lookmedia.co.ke`.
+Add an **A** record: name `riders`, value `<server IPv4>`, TTL 300. Don't change any other records
+(the website and email depend on them). Check with `dig +short riders.lookmedia.co.ke`.
 
 ## 3. Set up the server (once)
 
@@ -55,6 +55,26 @@ cd /opt/rider-requests && docker compose up -d     # restarts the app with the n
 
 Each key is optional; see `.env.example` and `deploy/OPERATIONS.md`.
 
+## Shared server (the current Look Media VPS, 72.62.2.187)
+
+That VPS also runs sites.lookmedia.co.ke, Triangle Suppliers and the old Rider Requests
+(rider-requests.72-62-2-187.sslip.io, auto-deployed separately). Its Caddy belongs to the available-sites
+stack, so **don't run `server-setup.sh` or the own-Caddy `compose.yml` there**. Instead `target.env` has:
+
+```
+DEPLOY_HOST=root@72.62.2.187
+DOMAIN=riders.lookmedia.co.ke
+STACK=shared
+APP_DIR=/opt/rider-requests-v2
+CONTAINER=rider-requests-v2
+```
+
+`deploy.sh` then runs only the app (`compose.shared.yml`, container `rider-requests-v2`, volume
+`rider-requests-v2-data`) on the `available-sites_default` network. The HTTPS route is the
+`riders.lookmedia.co.ke` block in `/opt/availablesites/deploy/Caddyfile`, proxying to `rider-requests-v2:3000`;
+after editing it: `docker exec available-sites-caddy-1 caddy reload --config /etc/caddy/Caddyfile`.
+Use `rider-requests-v2` instead of `rider-requests` in the commands below, and `APP_DIR` for paths.
+
 ## Everyday operations
 
 | Task | Command |
@@ -71,5 +91,5 @@ then `docker compose start app`.
 
 ## Android app
 
-The release APK already targets `https://ride-request.lookmedia.co.ke`. Build it with `mobile/build.sh release`
+The release APK already targets `https://riders.lookmedia.co.ke`. Build it with `mobile/build.sh release`
 once the site is live.

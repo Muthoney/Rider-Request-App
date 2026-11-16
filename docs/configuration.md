@@ -6,7 +6,7 @@ All secrets are environment variables on the server (`.env`, never committed). S
 
 | Variable | Example | Notes |
 |---|---|---|
-| `APP_ORIGIN` | `https://ride-request.lookmedia.co.ke` | Exact HTTPS origin users and the Android app open. |
+| `APP_ORIGIN` | `https://riders.lookmedia.co.ke` | Exact HTTPS origin users and the Android app open. |
 | `COOKIE_SECURE` | `true` | `false` only for loopback development. |
 | `TRUST_PROXY` | `1` | Behind a reverse proxy, to read the client IP. |
 

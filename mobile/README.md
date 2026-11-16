@@ -22,7 +22,7 @@ mobile network or Wi-Fi. Nothing depends on being on the same network as dispatc
 | Package | `ke.co.lookmedia.riders` |
 | Android | 7.0 (API 24) and newer; targets Android 16 (API 36) |
 | Version | 2.0.0 (versionCode 200) |
-| Default server | `https://ride-request.lookmedia.co.ke` (must equal the server's `APP_ORIGIN`) |
+| Default server | `https://riders.lookmedia.co.ke` (must equal the server's `APP_ORIGIN`) |
 
 ## Install on a phone (internal testing)
 
@@ -47,8 +47,8 @@ Requirements: Node 22+, JDK 21, Android SDK (platform 36, build-tools 36) at `~/
 ```bash
 cd mobile
 npm install
-./build.sh debug   https://ride-request.lookmedia.co.ke   # debug APK
-./build.sh release https://ride-request.lookmedia.co.ke   # signed release APK + AAB
+./build.sh debug   https://riders.lookmedia.co.ke   # debug APK
+./build.sh release https://riders.lookmedia.co.ke   # signed release APK + AAB
 ```
 
 Outputs land in `mobile/dist/`. Release builds accept `https://` only. Debug builds may also use a local
