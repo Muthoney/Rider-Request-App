@@ -355,10 +355,13 @@ async function boot() {
   startRealtime();
   badgeLive?.(); badgeLive = liveRefresh(refreshBadges, ['change', 'incident'], 1500);
   flush();
-  if (isNative()) { askNotificationPermission(); registerPush(api); }
+  if (isNative()) { askNotificationPermission(); registerPush(api); import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {}); }
   render();
 }
-onResume(() => { if (state.user) { flush(); refreshBadges(); } });
+onResume(() => {
+  if (state.user) { flush(); refreshBadges(); }
+  if (isNative()) import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {});
+});
 
 let badgeLive = null;
 // ---------- rider live location ----------

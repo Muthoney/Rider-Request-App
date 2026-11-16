@@ -10,8 +10,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 MODE="${1:-debug}"
-VERSION_NAME="${VERSION_NAME:-2.0.0}"
-VERSION_CODE="${VERSION_CODE:-200}"
+# Version comes from package.json ("2.0.2" → code 20002); bump it there for every release so in-app updates see it.
+VERSION_NAME="${VERSION_NAME:-$(node -p 'require("./package.json").version')}"
+VERSION_CODE="${VERSION_CODE:-$(node -p 'const [a,b,c]=require("./package.json").version.split(".").map(Number); a*10000+b*100+c')}"
 case "$MODE" in
   debug) APP_URL="${2:-${APP_URL:-http://localhost:3000}}" ;;
   release) APP_URL="${2:-${APP_URL:-https://riders.lookmedia.site}}" ;;

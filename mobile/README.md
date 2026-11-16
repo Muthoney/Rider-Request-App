@@ -102,3 +102,19 @@ but iOS pauses GPS in the background). A native iOS build needs a Mac with Xcode
 - `android/app/src/main/AndroidManifest.xml` — permissions: internet, location, foreground service
   (location), camera, notifications, vibrate. Backups of app data are disabled; release builds are HTTPS-only
   (`res/xml/network_security_config.xml`).
+
+## Releasing an update (installed apps upgrade in place)
+
+Screens and forms come from the server, so `deploy/vps/deploy.sh` alone updates them for everyone. A new APK is
+only needed for changes to the app itself (native code, permissions, icon, `capacitor.config.json`, `www/`):
+
+1. Bump `"version"` in `mobile/package.json` (e.g. 2.0.2 → 2.0.3; the version code is derived from it).
+2. `mobile/build.sh release`
+3. `mobile/publish.sh "Short note on what's new"`
+
+`publish.sh` uploads the APK and `/download/latest.json`. When the app opens (or returns to the foreground) it
+compares that with its own version and shows an **Update available** banner; **Update** downloads the APK inside
+the app, checks its SHA-256 and opens Android's "update this app" screen. It installs over the existing app
+(same signing key), keeping sign-in and offline data. The first time, Android asks to allow installs from
+Rider Requests. Apps older than 2.0.2 have no in-app installer; their banner offers the download link instead.
+New installs always use https://riders.lookmedia.site/download/rider-requests.apk.

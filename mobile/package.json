@@ -1,6 +1,6 @@
 {
   "name": "rider-requests-mobile",
-  "version": "2.0.0",
+  "version": "2.0.2",
   "private": true,
   "description": "Android app for Rider Requests (Capacitor). Loads the hosted app and adds background GPS, alerts and offline start-up.",
   "scripts": {
