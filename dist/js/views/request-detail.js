@@ -12,7 +12,7 @@ import { assign, pickRiderDialog, handleError, acceptJob } from './actions.js';
 import { currentPosition } from '../native.js';
 import { lastPosition } from '../tracker.js';
 import { pendingFor } from '../offline.js';
-import { detailsBlock, detailsText, detailsFields, readDetails, detailLists } from '../stops.js';
+import { detailsBlock, detailsText, detailsFields, readDetails, detailLists, missingDetails } from '../stops.js';
 
 const STAFF = ['admin', 'manager', 'dispatcher'];
 const GPS_LABEL = { verified: 'At the stop', distant: 'Away from the pin', captured: 'GPS recorded', outside_kenya: 'Outside Kenya' };
@@ -199,6 +199,12 @@ export function changeStopDialog(r, kind, stop) {
       const err = form.querySelector('#cs-err');
       const address = form.address.value.trim();
       if (!address) { err.textContent = 'Enter the new address.'; err.hidden = false; return; }
+      form.querySelectorAll('[data-det][aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+      const missingDet = missingDetails(form);
+      if (missingDet.length) {
+        missingDet.forEach((i) => i.setAttribute('aria-invalid', 'true'));
+        err.textContent = 'Fill in all the building details (write N/A where one doesn’t apply).'; err.hidden = false; missingDet[0].focus(); return;
+      }
       const { parsePin } = await import('../whatsapp.js');
       const pinText = form.pin.value.trim();
       const pin = pinText ? parsePin(pinText) : null;

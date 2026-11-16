@@ -4,7 +4,7 @@ import { parseWhatsApp, parsePin } from '../whatsapp.js';
 import { renderMap, placePoints } from '../map.js';
 import { isInKenya } from '../kenya.js';
 import { quote, routeKm, estimateMinutes, kes } from '../fuel.js';
-import { detailsFields, readDetails, detailLists, detailsText } from '../stops.js';
+import { detailsFields, readDetails, detailLists, detailsText, missingDetails, DETAILS_HINT } from '../stops.js';
 
 const SAMPLE = `[07/11/2026, 09:14] Joy (Studio): Hi dispatch 👋
 Item: Campaign proofs for Triangle sign-off
@@ -358,7 +358,7 @@ export async function render(el, ctx) {
       }
       if (e.target.dataset.det) {
         const sum = e.target.closest('[data-details]')?.querySelector('[data-det-sum]');
-        if (sum) sum.textContent = detailsText(readDetails(e.target.closest('[data-details]'))) || '(optional, helps the rider find the exact spot)';
+        if (sum) sum.textContent = detailsText(readDetails(e.target.closest('[data-details]'))) || DETAILS_HINT;
       }
     });
     el.querySelector('#add-pickup').addEventListener('click', () => {
@@ -455,10 +455,12 @@ export async function render(el, ctx) {
     if (!state.pickup.address.trim()) missing.push(f.p_address);
     state.extraPickups.forEach((p, i) => { if (!p.address.trim()) missing.push(el.querySelector(`#x${i}-address`)); });
     state.dropoffs.forEach((d, i) => { if (!d.address.trim()) missing.push(el.querySelector(`#d${i}-address`)); });
+    const missingDet = [el.querySelector('[data-pickup-main]'), ...el.querySelectorAll('[data-xp]'), ...el.querySelectorAll('[data-drop]')].flatMap(missingDetails);
+    missing.push(...missingDet);
     if (schedule && !state.scheduledAt) missing.push(f.sDate.value ? f.sTime : f.sDate);
     if (missing.length) {
       missing.forEach((x) => x.setAttribute('aria-invalid', 'true'));
-      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>Fill in the highlighted fields: what is being delivered, the pickup address and every drop-off address${schedule ? ', and the pickup date and time' : ''}.</span>`);
+      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>Fill in the highlighted fields: what is being delivered, the pickup address and every drop-off address${missingDet.length ? ', and the building details for every pickup and drop-off (write N/A where one doesn’t apply)' : ''}${schedule ? ', and the pickup date and time' : ''}.</span>`);
       errBox.hidden = false; missing[0].focus();
       return;
     }

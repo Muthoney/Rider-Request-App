@@ -11,7 +11,7 @@ import { FUEL_DEFAULTS, quote, routeKm, estimateMinutes, trackKm, energyFor } fr
 import { noIntegrations, e164 } from './integrations.mjs';
 import { createHub } from './realtime.mjs';
 import { createNotifier, TEMPLATES } from './notify.mjs';
-import { registerOps, DETAIL_KEYS } from './ops.mjs';
+import { registerOps, DETAIL_KEYS, REQUIRED_DETAILS } from './ops.mjs';
 
 const SESSION_TTL_MS = 12 * 3600e3;
 export const TEMP_TTL_MS = 72 * 3600e3;
@@ -119,15 +119,18 @@ const nairobiTime = (iso) => new Date(iso).toLocaleString('en-KE', {
 });
 /**
  * Structured location details for a stop (building, number, floor, unit, gate, landmark, directions).
- * Returns a compact object, or null when nothing was given.
+ * Returns a compact object, or null when nothing was given. With `required`, every REQUIRED_DETAILS key must be filled.
  */
-function readDetails(v, label) {
-  if (v === undefined || v === null || v === '') return null;
-  if (typeof v !== 'object' || Array.isArray(v)) throw bad(`${label}: location details must be an object.`);
+function readDetails(v, label, { required = false } = {}) {
+  if (v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Array.isArray(v))) throw bad(`${label}: location details must be an object.`);
   const out = {};
   for (const k of DETAIL_KEYS) {
-    const s = str(v[k], { max: k === 'directions' ? 300 : 80, label: `${label} ${k}` });
+    const s = str(v?.[k], { max: k === 'directions' ? 300 : 80, label: `${label} ${k}` });
     if (s) out[k] = s;
+  }
+  if (required) {
+    const missing = Object.keys(REQUIRED_DETAILS).filter((k) => !out[k]);
+    if (missing.length) throw bad(`${label}: fill in the building details (${missing.map((k) => REQUIRED_DETAILS[k]).join(', ')}). Write N/A where one doesn't apply.`);
   }
   return Object.keys(out).length ? out : null;
 }
@@ -445,7 +448,7 @@ export function createApp({
       contactName: str(p.contactName, { max: 120, label: 'Pickup contact' }),
       contactPhone: str(p.contactPhone, { max: 40, label: 'Pickup phone' }),
       ...kenyaPin(num(p.lat, -90, 90, 'Pickup latitude'), num(p.lng, -180, 180, 'Pickup longitude'), 'The pickup pin'),
-      details: readDetails(p.details, 'Pickup'),
+      details: readDetails(p.details, 'Pickup', { required: true }),
     };
     const extras = body.extraPickups ?? [];
     if (!Array.isArray(extras)) throw bad('Extra pickups must be a list.');
@@ -455,7 +458,7 @@ export function createApp({
       contactName: str(x?.contactName, { max: 120, label: `Pickup ${i + 2} contact` }),
       contactPhone: str(x?.contactPhone, { max: 40, label: `Pickup ${i + 2} phone` }),
       ...kenyaPin(num(x?.lat, -90, 90, `Pickup ${i + 2} latitude`), num(x?.lng, -180, 180, `Pickup ${i + 2} longitude`), `The pickup ${i + 2} pin`),
-      details: readDetails(x?.details, `Pickup ${i + 2}`),
+      details: readDetails(x?.details, `Pickup ${i + 2}`, { required: true }),
     }));
     if (!Array.isArray(body.dropoffs) || body.dropoffs.length < 1) throw bad('Add at least one drop-off.');
     if (body.dropoffs.length > 12) throw bad('A request can have at most 12 drop-offs.');
@@ -465,7 +468,7 @@ export function createApp({
       contactPhone: str(d?.contactPhone, { max: 40, label: `Drop-off ${i + 1} phone` }),
       ...kenyaPin(num(d?.lat, -90, 90, `Drop-off ${i + 1} latitude`), num(d?.lng, -180, 180, `Drop-off ${i + 1} longitude`), `The drop-off ${i + 1} pin`),
       instructions: str(d?.instructions, { max: 500, label: `Drop-off ${i + 1} instructions` }),
-      details: readDetails(d?.details, `Drop-off ${i + 1}`),
+      details: readDetails(d?.details, `Drop-off ${i + 1}`, { required: true }),
     }));
     const handling = Array.isArray(body.handling) ? [...new Set(body.handling)] : [];
     if (handling.some((h) => !HANDLING.includes(h))) throw bad('Unknown handling instruction.');

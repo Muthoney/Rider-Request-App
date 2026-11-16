@@ -1,7 +1,7 @@
 import { test, before, after, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { startServer, client, sampleRequest, ORIGIN, proof, PNG } from './helpers.mjs';
+import { startServer, client, sampleRequest, ORIGIN, proof, PNG, building } from './helpers.mjs';
 import { lookupPlace, searchPlaces, isInKenya } from '../dist/js/kenya.js';
 import { quote, trackKm, routeKm, FUEL_DEFAULTS } from '../dist/js/fuel.js';
 import { createIntegrations, e164 } from '../server/integrations.mjs';
@@ -199,12 +199,12 @@ describe('live GPS tracking', () => {
 describe('Kenya-only pins and places', () => {
   test('rejects request pins outside Kenya or with one coordinate missing', async () => {
     const c = await as('req.one@alpha.test');
-    const abroad = await c.post('/api/requests', sampleRequest({ pickup: { address: 'Kampala Road', lat: 0.3136, lng: 32.5811 } }));
+    const abroad = await c.post('/api/requests', sampleRequest({ pickup: { address: 'Kampala Road', lat: 0.3136, lng: 32.5811, details: building() } }));
     assert.equal(abroad.status, 400);
     assert.match(abroad.data.message, /in Kenya/);
-    const half = await c.post('/api/requests', sampleRequest({ dropoffs: [{ address: 'Somewhere', lat: -1.29 }] }));
+    const half = await c.post('/api/requests', sampleRequest({ dropoffs: [{ address: 'Somewhere', lat: -1.29, details: building() }] }));
     assert.equal(half.status, 400);
-    const ok = await c.post('/api/requests', sampleRequest({ pickup: { address: 'Sarit Centre', lat: -1.2610, lng: 36.8020 } }));
+    const ok = await c.post('/api/requests', sampleRequest({ pickup: { address: 'Sarit Centre', lat: -1.2610, lng: 36.8020, details: building() } }));
     assert.equal(ok.status, 200);
   });
 
@@ -294,7 +294,7 @@ describe('fuel tracking and quotes', () => {
     assert.ok(byStops.data.quote.km > 8 && byStops.data.quote.km < 14, `km ${byStops.data.quote.km}`);
     assert.equal((await c.post('/api/fuel/quote', { stops: [{ address: 'Nowhere special' }, { address: 'Moi Avenue' }] })).status, 400);
 
-    const req = await createRequest({ dropoffs: [{ address: 'Upper Hill Chambers', lat: -1.2992, lng: 36.8137 }] });
+    const req = await createRequest({ dropoffs: [{ address: 'Upper Hill Chambers', lat: -1.2992, lng: 36.8137, details: building() }] });
     const est = (await c.get(`/api/requests/${req.id}`)).data.fuel;
     assert.ok(est.estimate.total > 0);
     assert.equal(est.actual, null);

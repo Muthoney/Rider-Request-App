@@ -75,14 +75,17 @@ export const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAA
 /** Proof fields for a collection or a delivered handover. */
 export const proof = (over = {}) => ({ photo: PNG, signature: PNG, ...over });
 
+/** Building details: all six are required on every pickup and drop-off. */
+export const building = (over = {}) => ({ building: 'Example Towers', buildingNo: '14', floor: '4th floor', unit: 'Suite 402', gate: 'Main reception', landmark: 'Opposite the mall', ...over });
+
 export const sampleRequest = (over = {}) => ({
   title: 'Signed contracts',
   category: 'general',
   priority: 'normal',
-  pickup: { address: 'HQ, Westlands', contactName: 'Reception', contactPhone: '+254700000100' },
+  pickup: { address: 'HQ, Westlands', contactName: 'Reception', contactPhone: '+254700000100', details: building() },
   dropoffs: [
-    { address: 'Upper Hill Chambers', contactName: 'Mercy', contactPhone: '+254711000201', lat: -1.2992, lng: 36.8137 },
-    { address: 'Print House', contactName: 'Desk' },
+    { address: 'Upper Hill Chambers', contactName: 'Mercy', contactPhone: '+254711000201', lat: -1.2992, lng: 36.8137, details: building() },
+    { address: 'Print House', contactName: 'Desk', details: building({ unit: 'N/A' }) },
   ],
   handling: ['documents', 'signature'],
   ...over,

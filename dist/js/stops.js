@@ -2,14 +2,17 @@
 // building, building/plot number, floor, apartment/office/suite, gate or entrance, landmark, directions.
 import { html, ic } from './ui.js';
 
+// All six are required for every pickup and drop-off (the server enforces it too); "N/A" is accepted.
 export const DETAIL_FIELDS = [
   { k: 'building', label: 'Building', ph: 'e.g. Example Towers' },
-  { k: 'buildingNo', label: 'Building / plot no.', ph: 'e.g. 14 or LR 209/123', short: true },
-  { k: 'floor', label: 'Floor', ph: 'e.g. 4th', list: 'rr-floors', short: true },
-  { k: 'unit', label: 'Apartment / office / suite', ph: 'e.g. Suite 402', short: true },
+  { k: 'buildingNo', label: 'Building / plot no.', ph: 'e.g. 14 or LR 209/123 (or N/A)', short: true },
+  { k: 'floor', label: 'Floor', ph: 'e.g. 4th or Ground floor', list: 'rr-floors', short: true },
+  { k: 'unit', label: 'Apartment / office / suite', ph: 'e.g. Suite 402 (or N/A)', short: true },
   { k: 'gate', label: 'Gate or entrance', ph: 'e.g. Main reception', list: 'rr-gates' },
   { k: 'landmark', label: 'Nearby landmark', ph: 'e.g. Opposite the main shopping centre' },
 ];
+const REQUIRED = new Set(DETAIL_FIELDS.map((f) => f.k));
+export const DETAILS_HINT = 'Required: all six fields. Write N/A where one doesn’t apply.';
 const FLOORS = ['Ground floor', 'Mezzanine', '1st floor', '2nd floor', '3rd floor', '4th floor', '5th floor', '6th floor', '7th floor', '8th floor', '9th floor', '10th floor', 'Basement', 'Rooftop'];
 const GATES = ['Main gate', 'Main reception', 'Security desk', 'Back gate', 'Side entrance', 'Loading bay', 'Parking entrance'];
 
@@ -45,15 +48,21 @@ export function detailsBlock(d) {
 /** Collapsible detail inputs. `prefix` makes ids unique; inputs carry data-det="<key>". */
 export function detailsFields(prefix, d = {}, { directions = true } = {}) {
   const v = d || {};
-  const filled = !!clean(v);
   const fields = directions ? [...DETAIL_FIELDS, { k: 'directions', label: 'Directions for the rider', ph: 'e.g. Take the lift to 4, turn left' }] : DETAIL_FIELDS;
-  return html`<details class="more" data-details ${filled ? 'open' : ''}>
-    <summary>${ic('home', 'sm')} Building, floor, unit, gate &amp; landmark <span class="muted" data-det-sum>${filled ? detailsText(v) : '(optional, helps the rider find the exact spot)'}</span></summary>
+  return html`<details class="more" data-details open>
+    <summary>${ic('home', 'sm')} Building, floor, unit, gate &amp; landmark <span class="req">Required</span> <span class="muted" data-det-sum>${detailsText(v) || DETAILS_HINT}</span></summary>
     <div class="form-grid det-grid">${fields.map((f) => html`
-      <div class="field ${f.short ? '' : 'full-sm'}"><label for="${prefix}-${f.k}">${f.label}</label>
-        <input class="input" id="${prefix}-${f.k}" data-det="${f.k}" maxlength="${f.k === 'directions' ? 300 : 80}" value="${v[f.k] || ''}" placeholder="${f.ph}" ${f.list ? html`list="${f.list}"` : ''} autocomplete="off"></div>`)}
+      <div class="field ${f.short ? '' : 'full-sm'}"><label for="${prefix}-${f.k}">${f.label}${REQUIRED.has(f.k) ? html` <span class="req-star" aria-hidden="true">*</span>` : html` <span class="muted">(optional)</span>`}</label>
+        <input class="input" id="${prefix}-${f.k}" data-det="${f.k}" maxlength="${f.k === 'directions' ? 300 : 80}" value="${v[f.k] || ''}" placeholder="${f.ph}" ${f.list ? html`list="${f.list}"` : ''} ${REQUIRED.has(f.k) ? 'required aria-required="true"' : ''} autocomplete="off"></div>`)}
     </div>
   </details>`;
+}
+
+/** The empty required detail inputs inside `box` (opens their section so they can be seen). */
+export function missingDetails(box) {
+  const out = [...(box?.querySelectorAll('[data-det]') || [])].filter((i) => REQUIRED.has(i.dataset.det) && !i.value.trim());
+  out.forEach((i) => { const d = i.closest('details'); if (d) d.open = true; });
+  return out;
 }
 
 /** Reads the detail inputs inside `box` into an object (or null). */

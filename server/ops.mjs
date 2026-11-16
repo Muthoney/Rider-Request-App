@@ -8,6 +8,8 @@ import { isInKenya, lookupPlace } from '../dist/js/kenya.js';
 import { haversineKm } from '../dist/js/fuel.js';
 
 export const DETAIL_KEYS = ['building', 'buildingNo', 'floor', 'unit', 'gate', 'landmark', 'directions'];
+/** Building details every pickup and drop-off must have ("N/A" is accepted where one doesn't apply). */
+export const REQUIRED_DETAILS = { building: 'building', buildingNo: 'building / plot no.', floor: 'floor', unit: 'apartment / office / suite', gate: 'gate or entrance', landmark: 'nearby landmark' };
 export const AVAILABILITY = ['available', 'assigned', 'on_delivery', 'on_break', 'offline'];
 const INCIDENT_TYPES = { accident: 'a road accident', breakdown: 'a vehicle breakdown', medical: 'a medical emergency', security: 'a security incident', other: 'an emergency' };
 const SEVERITY = { accident: 'critical', medical: 'critical', security: 'critical', breakdown: 'high', other: 'high' };
@@ -285,7 +287,7 @@ export function registerOps(k) {
     const next = {
       address: str(body.address, { max: 300, required: true, label: `${label} address` }),
       ...kenyaPin(num(body.lat, -90, 90, `${label} latitude`), num(body.lng, -180, 180, `${label} longitude`), `The ${label.toLowerCase()} pin`),
-      details: readDetails(body.details, label),
+      details: readDetails(body.details, label, { required: true }),
       contactName: body.contactName === undefined ? cur.contactName : str(body.contactName, { max: 120, label: `${label} contact` }),
       contactPhone: body.contactPhone === undefined ? cur.contactPhone : str(body.contactPhone, { max: 40, label: `${label} phone` }),
     };

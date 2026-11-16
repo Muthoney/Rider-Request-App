@@ -736,6 +736,7 @@ button.chip { font: inherit; cursor: pointer; }
 .proof .label { display: flex; align-items: center; gap: 6px; }
 .req { font-size: 11px; font-weight: 700; color: var(--urgent); background: var(--urgent-bg); border-radius: 99px; padding: 1px 8px; }
 .req.opt { color: var(--muted); background: var(--surface-3); }
+.req-star { color: var(--urgent); font-weight: 700; }
 .photo-drop { position: relative; display: grid; place-items: center; min-height: 150px; border: 2px dashed var(--line-2); border-radius: 14px; background: var(--surface-2); cursor: pointer; overflow: hidden; transition: border-color .15s, background .15s; }
 .photo-drop:hover { border-color: var(--brand); background: var(--brand-50); }
 .photo-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
