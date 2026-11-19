@@ -116,6 +116,56 @@ describe('rider availability and standby', () => {
     await (await as('dispatch@v2.test')).post(`/api/requests/${req.id}/cancel`, { version: ok.data.request.version, reason: 'test' });
   });
 
+  test('a rider whose motorcycle is in the garage is unavailable, even after clocking out, until they are back', async () => {
+    const rider = await as('rider.b@v2.test');
+    const me = id('rider.b@v2.test');
+    const dispatch = await as('dispatch@v2.test');
+    const set = (body, who = rider) => who.post(`/api/riders/${me}/availability`, body);
+    assert.equal((await set({ status: 'in_service' })).status, 400, 'a reason is required');
+    assert.equal((await set({ status: 'in_service', reason: 'garage', until: new Date(Date.now() - 60e3).toISOString() })).status, 400, 'return time must be ahead');
+    const until = new Date(Date.now() + 3 * 3600e3).toISOString();
+    const r = await set({ status: 'in_service', reason: 'garage', note: 'Puncture, Kirinyaga Rd', until });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.rider.availability, 'in_service');
+    assert.equal(r.data.rider.service.reason, 'garage');
+    assert.equal(r.data.rider.service.note, 'Puncture, Kirinyaga Rd');
+    assert.equal(r.data.rider.service.until, until);
+    assert.ok((await dispatch.get('/api/inbox')).data.items.some((i) => i.event === 'rider_service' && /garage/.test(i.title)), 'dispatch is told');
+    assert.equal((await dispatch.get('/api/live')).data.summary.in_service, 1);
+    assert.equal((await set({ status: 'on_break' })).data.error, 'in_service', 'cannot go on break while in the garage');
+
+    // Clocking out keeps the garage status; dispatch still sees why the rider is unavailable.
+    await clockOut('rider.b@v2.test');
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'in_service');
+    await clockIn('rider.b@v2.test');
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'in_service', 'clocking in does not end it');
+
+    const req = await newRequest();
+    assert.equal((await rider.post(`/api/requests/${req.id}/accept`, { version: req.version })).data.error, 'in_service');
+    const blocked = await assign(req, 'rider.b@v2.test');
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.data.conflicts[0].code, 'rider_in_service');
+
+    // The rider marks themselves back; dispatch is told and jobs work again.
+    const back = await set({ status: 'available' });
+    assert.equal(back.data.rider.availability, 'available');
+    assert.equal(back.data.rider.service, null);
+    assert.ok((await dispatch.get('/api/inbox')).data.items.some((i) => /back on the road/.test(i.title)));
+    const acc = await rider.post(`/api/requests/${req.id}/accept`, { version: req.version });
+    assert.equal(acc.status, 200, JSON.stringify(acc.data));
+    // With a job, the rider can't mark the motorcycle as in the garage (report a breakdown instead).
+    assert.equal((await set({ status: 'in_service', reason: 'service' })).data.error, 'has_jobs');
+    // Dispatch can mark it for the rider once the job is gone; an override assignment ends it.
+    await dispatch.post(`/api/requests/${req.id}/cancel`, { version: acc.data.request.version, reason: 'test' });
+    assert.equal((await set({ status: 'in_service', reason: 'service' }, dispatch)).status, 200);
+    assert.equal((await set({ status: 'in_service', reason: 'garage' }, await as('rider.a@v2.test'))).status, 403, 'other riders cannot');
+    const req2 = await newRequest();
+    const ok = await assign(req2, 'rider.b@v2.test', { acknowledged: true, reason: 'Using the spare motorcycle' });
+    assert.equal(ok.status, 200);
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'assigned');
+    await dispatch.post(`/api/requests/${req2.id}/cancel`, { version: ok.data.request.version, reason: 'test' });
+  });
+
   test('the active-job limit blocks a third job without an override; offline riders get a warning only', async () => {
     await clockIn('rider.c@v2.test');
     const reqs = [await newRequest(), await newRequest(), await newRequest()];

@@ -10,7 +10,7 @@ import { INCIDENT_TYPES } from '../incident.js';
 
 const STALE_MS = 5 * 60e3;
 const initials = (n) => n.split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase();
-const LEGEND = [['available', 'Available'], ['assigned', 'Assigned'], ['on_delivery', 'On delivery'], ['on_break', 'On break'], ['unresponsive', 'No recent GPS']];
+const LEGEND = [['available', 'Available'], ['assigned', 'Assigned'], ['on_delivery', 'On delivery'], ['on_break', 'On break'], ['in_service', 'In garage'], ['unresponsive', 'No recent GPS']];
 
 export async function render(el, ctx) {
   let data = await api.get('/api/live');

@@ -36,7 +36,7 @@ export function loadGoogleMaps() {
 
 const COLORS = { pickup: '#12a150', drop: '#1f2a4d', delivered: '#16a34a', failed: '#dc2626', rider: '#2a78d6', riderOff: '#8e95aa', incident: '#dc2626' };
 /** Rider marker colours by availability (live map legend uses the same). */
-export const AVAIL_COLORS = { available: '#16a34a', assigned: '#2a78d6', on_delivery: '#7c3aed', on_break: '#d97706', offline: '#8e95aa', unresponsive: '#8e95aa' };
+export const AVAIL_COLORS = { available: '#16a34a', assigned: '#2a78d6', on_delivery: '#7c3aed', on_break: '#d97706', in_service: '#dc2626', offline: '#8e95aa', unresponsive: '#8e95aa' };
 
 // Road routes from the Directions service (needs the Directions API on the browser key). Cached per
 // stop list; on any failure the route is drawn as a dashed straight line instead.

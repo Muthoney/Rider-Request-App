@@ -59,7 +59,7 @@ export async function render(el, ctx) {
         ${avatar(rd.name)}
         <div class="grow"><b>${rd.name}</b> ${vehicleBadge(rd.vehicle)}
           <div class="req-sub"><span class="${rd.onShift ? 'onshift' : 'offshift'}"></span>${rd.onShift ? `Since ${fmtTime(rd.onShiftSince)} · ${dur(Date.now() - new Date(rd.onShiftSince))}` : 'Not on shift'}</div>
-          <div class="row wrap" style="gap:4px;margin-top:4px">${tagBadges(rd.tags)}${rd.onShift ? availBadge(rd) : ''}
+          <div class="row wrap" style="gap:4px;margin-top:4px">${tagBadges(rd.tags)}${rd.onShift || rd.availability === 'in_service' ? availBadge(rd) : ''}
             ${rd.shift?.overLimit ? html`<span class="badge s-failed">${ic('clock')}Past shift by ${dur((rd.shift.overtimeMinutes - rd.shift.approvedMinutes) * 60e3)}</span>` : rd.shift?.overtimeMinutes ? html`<span class="badge s-pending">${ic('clock')}Approved overtime</span>` : ''}</div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 // Operations added after the MVP demo (v2):
-//   rider availability & standby · emergency/incident reports with photo/video evidence ·
+//   rider availability & standby · garage / service downtime · emergency/incident reports with photo/video evidence ·
 //   pickup/drop-off location changes with rider acknowledgement · ETA · client ratings ·
 //   contact history · shift length, overtime requests and reports · announcements · in-app inbox ·
 //   Android push tokens · offline GPS upload · Africa's Talking delivery reports.
@@ -10,7 +10,9 @@ import { haversineKm } from '../dist/js/fuel.js';
 export const DETAIL_KEYS = ['building', 'buildingNo', 'floor', 'unit', 'gate', 'landmark', 'directions'];
 /** Building details every pickup and drop-off must have ("N/A" is accepted where one doesn't apply). */
 export const REQUIRED_DETAILS = { building: 'building', buildingNo: 'building / plot no.', floor: 'floor', unit: 'apartment / office / suite', gate: 'gate or entrance', landmark: 'nearby landmark' };
-export const AVAILABILITY = ['available', 'assigned', 'on_delivery', 'on_break', 'offline'];
+export const AVAILABILITY = ['available', 'assigned', 'on_delivery', 'on_break', 'in_service', 'offline'];
+/** Why a rider's motorcycle is off the road. */
+export const SERVICE_REASONS = { garage: 'In the garage (repair)', service: 'Routine service', other: 'Vehicle unavailable' };
 const INCIDENT_TYPES = { accident: 'a road accident', breakdown: 'a vehicle breakdown', medical: 'a medical emergency', security: 'a security incident', other: 'an emergency' };
 const SEVERITY = { accident: 'critical', medical: 'critical', security: 'critical', breakdown: 'high', other: 'high' };
 const VIDEO_MAX = 30 * 1024 * 1024;
@@ -28,6 +30,13 @@ export function registerOps(k) {
     logActivity, getVisibleRequestRow, getVisibleRequest, refOf, isStaff, canWrite, fuelSettings, securityHeaders, proofBodyLimit,
   } = k;
   const t2 = (isoStr) => new Date(isoStr).toLocaleTimeString('en-KE', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit' });
+  // "15:30" today, "Thu 20 Nov, 15:30" on another day (Nairobi time).
+  const when = (isoStr) => {
+    const day = (d) => new Date(d).toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi' });
+    return day(isoStr) === day(now()) ? t2(isoStr)
+      : new Date(isoStr).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+  const durationText = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 6) / 10} h` : `${Math.round(min / 144) / 10} days`);
   const minutesSince = (isoStr, at = now()) => (isoStr ? Math.max(0, Math.round((at - new Date(isoStr).getTime()) / 60e3)) : 0);
   const trackUrl = (id) => `${origin}/#/requests/${id}`;
 
@@ -98,7 +107,9 @@ export function registerOps(k) {
 
   function availabilityOf(u, counts, s, at = now()) {
     const lastSeen = [u.last_seen_at, counts.loc_at].filter(Boolean).sort().at(-1) || null;
-    const status = !u.on_shift ? 'offline' : u.break_since ? 'on_break' : counts.collected_n ? 'on_delivery' : counts.assigned_n ? 'assigned' : 'available';
+    // Garage / service wins over everything else (also while clocked out), so dispatch can see why a rider is unavailable.
+    const status = u.service_since ? 'in_service' : !u.on_shift ? 'offline' : u.break_since ? 'on_break'
+      : counts.collected_n ? 'on_delivery' : counts.assigned_n ? 'assigned' : 'available';
     const open = counts.assigned_n + counts.collected_n;
     const shift = u.on_shift ? shiftTotals(u, new Date(at).toISOString()) : null;
     return {
@@ -109,10 +120,20 @@ export function registerOps(k) {
       unresponsive: !!u.on_shift && (!lastSeen || at - new Date(lastSeen).getTime() > s.standby_timeout_min * 60e3),
       breakSince: u.break_since || null,
       breakOverdue: !!u.break_since && minutesSince(u.break_since, at) > s.break_max_min,
+      service: serviceOf(u, at),
       openJobs: open,
       atCapacity: open >= s.max_active_jobs,
       rating: counts.n_r ? { avg: Math.round(counts.avg * 10) / 10, count: counts.n_r } : null,
       shift: shift && { ...shift, overLimit: shift.overtimeMinutes > shift.approvedMinutes },
+    };
+  }
+
+  function serviceOf(u, at = now()) {
+    if (!u.service_since) return null;
+    return {
+      reason: SERVICE_REASONS[u.service_reason] ? u.service_reason : 'other', label: SERVICE_REASONS[u.service_reason] || SERVICE_REASONS.other,
+      note: u.service_note || null, since: u.service_since, until: u.service_until || null,
+      overdue: !!u.service_until && at > new Date(u.service_until).getTime(),
     };
   }
 
@@ -134,10 +155,17 @@ export function registerOps(k) {
     return { ...c, unresponsive: riders.filter((r) => r.unresponsive).length, total: riders.length, readyNow: riders.filter((r) => r.availability === 'available' && !r.unresponsive).length };
   }
 
-  /** Conflicts that need an authorised override: rider on break, or already at the active-job limit. */
+  /** Conflicts that need an authorised override: vehicle in the garage, rider on break, or already at the active-job limit. */
   function busyConflicts(rider, excludeRequestId = 0) {
     const s = settings(rider.company_id);
     const out = [];
+    if (rider.service_since) {
+      const sv = serviceOf(rider);
+      out.push({
+        code: 'rider_in_service', message: `${rider.name}'s motorcycle is unavailable (${sv.label.toLowerCase()}) since ${when(rider.service_since)}${sv.until ? `, expected back ${when(sv.until)}` : ''}.`,
+        selfMessage: "Your motorcycle is marked as in the garage. Tap \"I'm back\" before accepting jobs.",
+      });
+    }
     if (rider.on_shift && rider.break_since) {
       out.push({ code: 'rider_on_break', message: `${rider.name} is on a break since ${t2(rider.break_since)}.`, selfMessage: 'End your break before accepting jobs.' });
     }
@@ -160,7 +188,8 @@ export function registerOps(k) {
     return w;
   }
 
-  // Riders set Available / On break themselves; Assigned and On delivery follow their jobs; Offline = clocked out.
+  // Riders set Available / On break / In garage themselves; Assigned and On delivery follow their jobs; Offline = clocked out.
+  // Garage / service can be set while clocked out too (the bike may be in for repair before the shift starts).
   route('POST', '/api/riders/:id/availability', ({ user, params, body }) => {
     const id = intId(params.id, 'rider');
     if (user.role === 'manager') throw forbidden('Managers have read-only access.');
@@ -168,18 +197,53 @@ export function registerOps(k) {
     const rider = st(`SELECT * FROM users WHERE id = ? AND company_id = ? AND role = 'rider'`).get(id, user.company_id);
     if (!rider) throw notFound('Rider not found.');
     const status = body.status;
-    if (!['available', 'on_break'].includes(status)) throw bad('Set the status to available or on_break. Clock in or out to go online or offline.');
-    if (!rider.on_shift) throw new HttpError(409, 'off_shift', 'Clock in first.');
-    if (status === 'on_break') {
-      const open = st(`SELECT COUNT(*) AS n FROM requests WHERE rider_id = ? AND status IN ('assigned','collected')`).get(id).n;
+    if (!['available', 'on_break', 'in_service'].includes(status)) throw bad('Set the status to available, on_break or in_service. Clock in or out to go online or offline.');
+    const self = user.id === id;
+    const openJobs = () => st(`SELECT COUNT(*) AS n FROM requests WHERE rider_id = ? AND status IN ('assigned','collected')`).get(id).n;
+    if (status === 'in_service') {
+      const reason = SERVICE_REASONS[body.reason] ? body.reason : null;
+      if (!reason) throw bad(`Choose why the motorcycle is unavailable: ${Object.keys(SERVICE_REASONS).join(', ')}.`);
+      const note = str(body.note, { max: 200, label: 'Note' }) || null;
+      const until = isoDate(body.until, 'Expected back');
+      if (until && new Date(until).getTime() <= now()) throw bad('The expected return time must be in the future.');
+      if (until && new Date(until).getTime() > now() + 30 * 864e5) throw bad('The expected return time must be within 30 days.');
+      if (!rider.service_since) {
+        const open = openJobs();
+        if (open) throw new HttpError(409, 'has_jobs', `Hand back your ${open} active job${open > 1 ? 's' : ''} first (or report a breakdown on the job), then mark the motorcycle as in the garage.`);
+      }
+      const label = SERVICE_REASONS[reason].toLowerCase();
+      const back = until ? `, expected back ${when(until)}` : '';
+      st('UPDATE users SET service_since = COALESCE(service_since, ?), service_reason = ?, service_note = ?, service_until = ?, break_since = NULL WHERE id = ?')
+        .run(iso(), reason, note, until, id);
+      logActivity(user, null, rider.service_since ? 'service_update' : 'service_start',
+        `${self ? rider.name : `${user.name} marked ${rider.name}`}${rider.service_since ? ' updated' : ''}: ${label}${back}${note ? ` (${note})` : ''}`);
+      if (!rider.service_since) {
+        notifier.notify({
+          users: staffUsers(user.company_id).filter((u) => u.id !== user.id), event: 'rider_service',
+          title: `${rider.name} is unavailable: ${label}`, body: `${note ? `${note}. ` : ''}${until ? `Expected back ${when(until)}.` : 'No return time given.'}`,
+          linkPath: '/dispatch', dedupe: `service:${id}:${iso()}`,
+        });
+      }
+    } else if (status === 'on_break') {
+      if (!rider.on_shift) throw new HttpError(409, 'off_shift', 'Clock in first.');
+      if (rider.service_since) throw new HttpError(409, 'in_service', "Your motorcycle is marked as in the garage. Tap \"I'm back\" first.");
+      const open = openJobs();
       if (open) throw new HttpError(409, 'has_jobs', `Finish or hand back your ${open} active job${open > 1 ? 's' : ''} before taking a break.`);
       if (!rider.break_since) {
         st('UPDATE users SET break_since = ? WHERE id = ?').run(iso(), id);
-        logActivity(user, null, 'break_start', user.id === id ? `${rider.name} went on break` : `${user.name} put ${rider.name} on break`);
+        logActivity(user, null, 'break_start', self ? `${rider.name} went on break` : `${user.name} put ${rider.name} on break`);
       }
-    } else if (rider.break_since) {
-      st('UPDATE users SET break_since = NULL WHERE id = ?').run(id);
-      logActivity(user, null, 'break_end', `${rider.name} is back from break (${minutesSince(rider.break_since)} min)`);
+    } else if (rider.service_since) {
+      st('UPDATE users SET service_since = NULL, service_reason = NULL, service_note = NULL, service_until = NULL, break_since = NULL WHERE id = ?').run(id);
+      logActivity(user, null, 'service_end', `${self ? rider.name : `${user.name} marked ${rider.name}`} back on the road (motorcycle unavailable ${durationText(minutesSince(rider.service_since))})`);
+      if (!self) notifier.notify({ users: [rider], event: 'rider_service', title: 'You are marked back on the road', body: `${user.name} cleared the garage status.`, linkPath: '/jobs', dedupe: `service-end:${id}:${rider.service_since}` });
+      else notifier.notify({ users: staffUsers(user.company_id), event: 'rider_service', title: `${rider.name} is back on the road`, body: rider.on_shift ? 'Available for jobs.' : 'Clocked out for now.', linkPath: '/dispatch', dedupe: `service-end:${id}:${rider.service_since}` });
+    } else {
+      if (!rider.on_shift) throw new HttpError(409, 'off_shift', 'Clock in first.');
+      if (rider.break_since) {
+        st('UPDATE users SET break_since = NULL WHERE id = ?').run(id);
+        logActivity(user, null, 'break_end', `${rider.name} is back from break (${minutesSince(rider.break_since)} min)`);
+      }
     }
     hub.publish(user.company_id, 'riders', { id });
     return { rider: { id, ...availabilityMap(user.company_id).get(id) } };
@@ -933,6 +997,9 @@ export function registerOps(k) {
         }
         if (r.break_since && minutesSince(r.break_since, at) > s.break_max_min) {
           notifier.notify({ users: staff, event: 'break_overdue', title: `${r.name}'s break is over ${s.break_max_min} min`, body: `On break since ${t2(r.break_since)}.`, linkPath: '/dispatch', dedupe: `break:${r.id}:${r.break_since}` });
+        }
+        if (r.service_until && at > new Date(r.service_until).getTime()) {
+          notifier.notify({ users: [r], event: 'service_overdue', title: 'Is your motorcycle back?', body: `You said it would be back by ${when(r.service_until)}. Tap "I'm back", or update the time.`, linkPath: '/jobs', dedupe: `service-due:${r.id}:${r.service_until}` });
         }
         const seen = r.last_seen_at || r.on_shift_since;
         if (seen && at - new Date(seen).getTime() > s.standby_timeout_min * 60e3) {

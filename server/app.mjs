@@ -917,8 +917,12 @@ export function createApp({
           { conflicts: conflicts.map((c) => c.code) });
       }
       logActivity(user, id, 'assigned', `${user.name} assigned ${rider.name}${row.rider_name ? ` (was ${row.rider_name})` : ''}`);
-      // An authorised override puts a rider on break back to work.
+      // An authorised override puts a rider on break (or marked as in the garage) back to work.
       if (rider.break_since) st('UPDATE users SET break_since = NULL WHERE id = ?').run(rider.id);
+      if (rider.service_since) {
+        st('UPDATE users SET service_since = NULL, service_reason = NULL, service_note = NULL, service_until = NULL WHERE id = ?').run(rider.id);
+        logActivity(user, null, 'service_end', `${user.name} put ${rider.name} back on the road by assigning ${refOf(id)}`);
+      }
     });
     background(notifyRider(id));
     ops.events.assigned(id, rider);
@@ -1079,7 +1083,7 @@ export function createApp({
     const conflicts = assignmentConflicts(row, { ...me, tags: parseJson(me.tags, []) }, waitingReserved(user.company_id, id));
     if (conflicts.length) throw new HttpError(403, 'not_eligible', `${conflicts[0].message} Ask dispatch to assign it.`, { conflicts });
     const busy = ops.busyConflicts(me, id);
-    if (busy.length) throw new HttpError(409, busy[0].code === 'rider_on_break' ? 'on_break' : 'busy', busy[0].selfMessage, { conflicts: busy });
+    if (busy.length) throw new HttpError(409, ({ rider_on_break: 'on_break', rider_in_service: 'in_service' })[busy[0].code] || 'busy', busy[0].selfMessage, { conflicts: busy });
     tx(db, () => {
       const res = st(`UPDATE requests SET rider_id = ?, run_id = NULL, status = 'assigned', assigned_at = ?, version = version + 1, updated_at = ?
         WHERE id = ? AND version = ? AND status = 'pending' AND rider_id IS NULL`).run(user.id, iso(), iso(), id, version);

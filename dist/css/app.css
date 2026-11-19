@@ -921,6 +921,13 @@ button.chip { font: inherit; cursor: pointer; }
 .avail-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 12px; }
 .avail-now { height: 30px; padding: 0 12px; font-size: 13px; }
 .avail-seg button { min-height: 40px; }
+.svc-banner { margin: 10px 0 4px; align-items: flex-start; }
+.svc-banner > svg { flex: none; margin-top: 2px; }
+.svc-line { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: 12.5px; color: var(--danger); }
+.svc-line svg { flex: none; margin-top: 2px; }
+.svc-line .muted { color: var(--muted); }
+.rider-lane.in-service { border-color: var(--danger); border-style: solid; }
+.svc-reasons { flex-wrap: wrap; }
 .avail-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 16px; }
 .avail-strip .as { display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); text-decoration: none; }
 .avail-strip .as b { font: 800 18px var(--font-head); color: var(--ink); }

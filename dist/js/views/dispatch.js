@@ -1,11 +1,11 @@
 // Dispatch board: three distinct zones — waiting requests, available riders (on shift) and
-// unavailable riders (off shift). On phones each zone is a tab. Managers see it read-only.
+// unavailable riders (off shift, or motorcycle in the garage / at a service). On phones each zone is a tab. Managers see it read-only.
 import { api } from '../api.js';
 import {
   html, ic, statusBadge, categoryBadge, urgentBadge, avatar, timeAgo, fmtDateTime, fmtTime, tagBadges, HANDLING, toast,
   canWrite, readOnlyChip, isScheduledLater, scheduleBadge, vehicleBadge, confirmDialog,
 } from '../ui.js';
-import { assign, pickRiderDialog, availBadge, ratingBadge, lastSeen } from './actions.js';
+import { assign, pickRiderDialog, availBadge, ratingBadge, lastSeen, serviceBack } from './actions.js';
 import { openModal } from '../ui.js';
 
 const TABS = [
@@ -51,19 +51,22 @@ export async function render(el, ctx) {
 
   const riderLane = (rd, on) => {
     const jobs = requests.filter((r) => r.rider?.id === rd.id && match(r));
+    const sv = rd.availability === 'in_service' ? rd.service : null;
     return html`
-    <section class="lane rider-lane ${on ? 'avail' : 'unavail'}" data-lane="${rd.id}" data-on="${on ? '1' : '0'}" aria-label="${rd.name}, ${on ? 'available' : 'off shift'}">
+    <section class="lane rider-lane ${on ? 'avail' : 'unavail'} ${sv ? 'in-service' : ''}" data-lane="${rd.id}" data-on="${on ? '1' : '0'}" aria-label="${rd.name}, ${sv ? sv.label : on ? 'available' : 'off shift'}">
       <div class="lane-head">
         <span class="av-wrap ${on ? 'on' : ''}">${avatar(rd.name)}</span>
         <div class="grow">
           <b>${rd.name} ${vehicleBadge(rd.vehicle)}</b>
-          <small>${on ? html`<span class="onshift"></span>In ${fmtTime(rd.onShiftSince)} · ${lastSeen(rd)}` : html`<span class="offshift"></span>Clocked out`} · ${rd.openJobs} open${on ? ` · ${rd.doneToday} done today` : ''}</small>
+          <small>${on ? html`<span class="onshift"></span>In ${fmtTime(rd.onShiftSince)} · ${lastSeen(rd)}` : rd.onShift ? html`<span class="onshift"></span>Clocked in ${fmtTime(rd.onShiftSince)}` : html`<span class="offshift"></span>Clocked out`} · ${rd.openJobs} open${on ? ` · ${rd.doneToday} done today` : ''}</small>
           <div class="row wrap" style="gap:4px;margin-top:4px">${availBadge(rd)}${ratingBadge(rd)}${tagBadges(rd.tags)}</div>
           ${on ? html`<div class="load" title="${rd.openJobs} open job${rd.openJobs === 1 ? '' : 's'}"><i style="width:${Math.min(100, rd.openJobs * 25)}%"></i></div>` : ''}
+          ${sv ? html`<p class="svc-line">${ic('wrench', 'sm')}<span><b>${sv.label}</b> since ${fmtDateTime(sv.since)} · ${serviceBack(sv)}${sv.note ? html`<br><span class="muted">${sv.note}</span>` : ''}</span></p>` : ''}
         </div>
       </div>
       <div class="lane-body">${jobs.length ? jobs.map(ticket)
-        : html`<div class="drop-hint">${ic(on ? 'bike' : 'power')}<p>${writer ? (on ? 'Ready for work: drop a request here' : 'Off shift. Drop here to assign anyway') : on ? 'No open jobs' : 'Off shift'}</p></div>`}</div>
+        : html`<div class="drop-hint">${ic(sv ? 'wrench' : on ? 'bike' : 'power')}<p>${sv ? (writer ? 'No motorcycle. Drop here to assign anyway (needs a reason)' : 'No motorcycle')
+          : writer ? (on ? 'Ready for work: drop a request here' : 'Off shift. Drop here to assign anyway') : on ? 'No open jobs' : 'Off shift'}</p></div>`}</div>
     </section>`;
   };
 
@@ -72,8 +75,11 @@ export async function render(el, ctx) {
     const dueNow = waiting.filter((r) => !isScheduledLater(r));
     const later = waiting.filter(isScheduledLater).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
     const RANK = { available: 0, assigned: 1, on_delivery: 2, on_break: 3 };
-    const avail = riders.filter((rd) => rd.onShift).sort((a, b) => (a.unresponsive - b.unresponsive) || (RANK[a.availability] ?? 1) - (RANK[b.availability] ?? 1) || a.openJobs - b.openJobs || a.name.localeCompare(b.name));
-    const unavail = riders.filter((rd) => !rd.onShift);
+    const garage = (rd) => rd.availability === 'in_service';
+    const avail = riders.filter((rd) => rd.onShift && !garage(rd)).sort((a, b) => (a.unresponsive - b.unresponsive) || (RANK[a.availability] ?? 1) - (RANK[b.availability] ?? 1) || a.openJobs - b.openJobs || a.name.localeCompare(b.name));
+    // Motorcycle in the garage first, then clocked-out riders.
+    const unavail = riders.filter((rd) => !rd.onShift || garage(rd)).sort((a, b) => garage(b) - garage(a) || a.name.localeCompare(b.name));
+    const inGarage = unavail.filter(garage).length;
     const counts = { waiting: waiting.length, available: avail.length, unavailable: unavail.length };
     el.innerHTML = String(html`
       <div class="page-head">
@@ -94,6 +100,7 @@ export async function render(el, ctx) {
         <span class="as s-assigned"><b>${summary.assigned}</b>Assigned</span>
         <span class="as s-collected"><b>${summary.on_delivery}</b>On delivery</span>
         <span class="as s-pending"><b>${summary.on_break}</b>On break</span>
+        ${summary.in_service ? html`<span class="as s-failed" title="Motorcycle in the garage or at a service"><b>${summary.in_service}</b>In garage</span>` : ''}
         <span class="as"><b>${summary.offline}</b>Offline</span>
         ${summary.unresponsive ? html`<span class="as s-failed"><b>${summary.unresponsive}</b>Not responding</span>` : ''}
         ${openIncidents ? html`<a class="as s-failed" href="#/incidents"><b>${openIncidents}</b>Open incident${openIncidents > 1 ? 's' : ''}</a>` : ''}
@@ -117,7 +124,7 @@ export async function render(el, ctx) {
           <section class="zone zone-available" aria-label="Available riders">
             <header class="zone-head">
               <span class="zi">${ic('power', 'sm')}</span>
-              <div class="grow"><h2>Riders on shift</h2><small>${avail.length} of ${riders.length} clocked in · ready riders first</small></div>
+              <div class="grow"><h2>Riders on shift</h2><small>${avail.length} of ${riders.length} ready to ride · ready riders first</small></div>
               ${avail.length ? html`<span class="live-pill"><i></i>On shift</span>` : ''}
             </header>
             ${avail.length ? html`<div class="rider-grid">${avail.map((rd) => riderLane(rd, true))}</div>`
@@ -126,10 +133,10 @@ export async function render(el, ctx) {
           <section class="zone zone-unavailable" aria-label="Unavailable riders">
             <header class="zone-head">
               <span class="zi">${ic('bike', 'sm')}</span>
-              <div class="grow"><h2>Offline riders</h2><small>${unavail.length} clocked out</small></div>
+              <div class="grow"><h2>Unavailable riders</h2><small>${[inGarage ? `${inGarage} in garage / service` : '', `${unavail.length - inGarage} clocked out`].filter(Boolean).join(' · ')}</small></div>
             </header>
             ${unavail.length ? html`<div class="rider-grid compact">${unavail.map((rd) => riderLane(rd, false))}</div>`
-              : html`<div class="zone-empty">${ic('checkCircle')}<p>Every rider is on shift.</p></div>`}
+              : html`<div class="zone-empty">${ic('checkCircle')}<p>Every rider is on shift and on the road.</p></div>`}
           </section>
         </div>
       </div>`);
@@ -141,7 +148,7 @@ export async function render(el, ctx) {
     if (!r) return;
     if ((r.rider?.id ?? null) === riderId) return;
     const rd = riders.find((x) => x.id === riderId);
-    if (rd && !rd.onShift && !(await confirmDialog({
+    if (rd && !rd.onShift && rd.availability !== 'in_service' && !(await confirmDialog({
       title: `${rd.name} is clocked out`, message: `Assign ${r.ref} anyway? They'll be notified, but they aren't working right now.`, confirm: 'Assign anyway', iconName: 'power',
     }))) return;
     const res = await assign(r, riderId);
