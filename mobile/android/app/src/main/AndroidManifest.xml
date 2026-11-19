@@ -56,6 +56,11 @@
 
         </activity>
 
+        <!-- Firebase push (builds with google-services.json): the status-bar icon, colour and channel for alerts. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_rider" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/rider_green" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="dispatch" />
+
         <service
             android:name=".TrackerService"
             android:exported="false"

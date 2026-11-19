@@ -70,6 +70,11 @@ export async function askNotificationPermission() {
 }
 export const vibrate = (pattern) => { try { plugin('Haptics')?.vibrate?.({ duration: 300 }) ?? navigator.vibrate?.(pattern); } catch {} };
 
+// True once this phone's push token is registered with a server that sends Firebase push. Background alerts then
+// arrive as push notifications, so the app doesn't also show its own copy (no duplicate alerts).
+let pushActive = false;
+export const isPushActive = () => pushActive;
+
 /** Firebase push (only in builds that include google-services.json). Sends the token to the server. */
 export async function registerPush(api) {
   const P = plugin('PushNotifications');
@@ -78,7 +83,8 @@ export async function registerPush(api) {
     const perm = await P.requestPermissions();
     if (perm.receive !== 'granted') return false;
     await P.removeAllListeners?.();
-    P.addListener('registration', (t) => api.post('/api/push/register', { token: t.value }).catch(() => {}));
+    P.addListener('registration', (t) => api.post('/api/push/register', { token: t.value }).then((r) => { pushActive = !!r?.push; }).catch(() => {}));
+    P.addListener('registrationError', () => { pushActive = false; });
     P.addListener('pushNotificationActionPerformed', (a) => { const link = a.notification?.data?.link; if (link) location.hash = `#${link}`; });
     await P.createChannel?.({ id: 'dispatch', name: 'Dispatch alerts', importance: 5 }).catch(() => {});
     await P.register();
