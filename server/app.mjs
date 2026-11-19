@@ -7,7 +7,7 @@ import {
 } from './rules.mjs';
 import { parseWhatsApp } from '../dist/js/whatsapp.js';
 import { isInKenya, lookupPlace, searchPlaces, KENYA_BOUNDS } from '../dist/js/kenya.js';
-import { FUEL_DEFAULTS, quote, routeKm, estimateMinutes, trackKm, energyFor } from '../dist/js/fuel.js';
+import { FUEL_DEFAULTS, quote, routeKm, estimateMinutes, trackKm, energyFor, MINUTES_PER_STOP } from '../dist/js/fuel.js';
 import { noIntegrations, e164 } from './integrations.mjs';
 import { createHub } from './realtime.mjs';
 import { createNotifier, TEMPLATES } from './notify.mjs';
@@ -409,15 +409,53 @@ export function createApp({
   const riderTrack = (riderId, from, to) => st(`SELECT lat, lng, accuracy, recorded_at AS recordedAt FROM location_points
     WHERE rider_id = ? AND recorded_at >= ? AND recorded_at <= ? ORDER BY recorded_at LIMIT 5000`).all(riderId, from, to);
 
-  /** Quote estimate and (once delivered) actual trip cost. Uses the assigned rider's vehicle, else the default. */
-  function requestFuel(row, drops, settings = fuelSettings(row.company_id)) {
+  // ---------- Google road distances ----------
+  // Cached in memory by stop coordinates (5 decimals ≈ 1 m), with one call in flight per route.
+  // Failed lookups are not retried for 10 minutes, so a bad key or quota can't cause a burst of calls.
+  const roadCache = new Map(), roadInflight = new Map(), roadFailed = new Map();
+  const roadKey = (pts) => pts.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+  function roadRoute(pts) {
+    const key = roadKey(pts);
+    if (roadCache.has(key)) return Promise.resolve(roadCache.get(key));
+    if (now() - (roadFailed.get(key) || 0) < 10 * 60e3) return Promise.reject(new Error('Google routes failed recently for these stops'));
+    if (!roadInflight.has(key)) {
+      roadInflight.set(key, integrations.routes.compute(pts)
+        .then((r) => { roadCache.set(key, r); if (roadCache.size > 500) roadCache.delete(roadCache.keys().next().value); return r; })
+        .catch((err) => { roadFailed.set(key, now()); if (roadFailed.size > 500) roadFailed.delete(roadFailed.keys().next().value); throw err; })
+        .finally(() => roadInflight.delete(key)));
+    }
+    return roadInflight.get(key);
+  }
+  /** Looks up the road distance for a request's stops in the background and stores it; viewers get a live refresh. */
+  function refreshRoute(row, placed, key) {
+    background(roadRoute(placed).then((r) => {
+      const res = st('UPDATE requests SET route_key = ?, route_km = ?, route_minutes = ? WHERE id = ? AND (route_key IS NULL OR route_key != ?)')
+        .run(key, r.km, r.minutes, row.id, key);
+      if (res.changes) hub.publish(row.company_id, 'change', { requestId: row.id, route: true });
+    }));
+  }
+
+  /**
+   * Quote estimate and (once delivered) actual trip cost. Uses the assigned rider's vehicle, else the default.
+   * Distance is the Google road distance when it is known for the current stops; otherwise straight lines × road
+   * factor, and (with `fetchRoute`) the road distance is looked up in the background for next time.
+   */
+  function requestFuel(row, drops, settings = fuelSettings(row.company_id), { fetchRoute = false } = {}) {
     const stops = placedStops(row, drops);
     const placed = stops.filter(Boolean);
-    const km = routeKm(placed, settings.roadFactor);
+    let km = routeKm(placed, settings.roadFactor);
+    let minutes = estimateMinutes(km, stops.length);
+    let source = 'estimate';
+    if (placed.length >= 2) {
+      const key = roadKey(placed);
+      if (row.route_key === key && row.route_km != null) {
+        km = row.route_km; minutes = row.route_minutes + stops.length * MINUTES_PER_STOP; source = 'google';
+      } else if (fetchRoute && integrations.routes.configured) refreshRoute(row, placed, key);
+    }
     const vehicle = vehicleOf(row.rider_id) || settings.defaultVehicle;
     const estimate = {
-      ...quote({ km, minutes: estimateMinutes(km, stops.length), vehicle }, settings),
-      source: 'estimate', placedStops: placed.length, totalStops: stops.length, exactStops: placed.filter((p) => p.exact).length,
+      ...quote({ km, minutes, vehicle }, settings),
+      source, placedStops: placed.length, totalStops: stops.length, exactStops: placed.filter((p) => p.exact).length,
     };
     let actual = null;
     if (row.status === 'delivered' && row.assigned_at && row.delivered_at && row.rider_id) {
@@ -805,6 +843,10 @@ export function createApp({
         { pickups: p.extraPickups.length + 1, dropoffs: p.dropoffs.length, source: p.source, scheduled: !!p.scheduledAt });
       return id;
     });
+    // Look up the road distance now, so the quote is ready when anyone opens the request.
+    if (integrations.routes.configured) {
+      requestFuel(st('SELECT * FROM requests WHERE id = ?').get(id), st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id), undefined, { fetchRoute: true });
+    }
     return { request: getVisibleRequest(user, id) };
   });
 
@@ -829,7 +871,7 @@ export function createApp({
     let fuel = null;
     if (user.role !== 'rider') {
       const row = st('SELECT * FROM requests WHERE id = ?').get(id);
-      fuel = requestFuel(row, st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id));
+      fuel = requestFuel(row, st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id), undefined, { fetchRoute: true });
     }
     return { request, records, activity, overrides, notifications, fuel, ...ops.detailExtras(user, request) };
   });
@@ -1366,7 +1408,7 @@ export function createApp({
       source = 'estimate';
       if (integrations.routes.configured) {
         try {
-          const r = await integrations.routes.compute(stops);
+          const r = await roadRoute(stops);
           km = r.km; if (minutes == null) minutes = r.minutes + stops.length * 5;
           source = 'google';
         } catch (err) { log('error', err); }

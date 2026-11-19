@@ -482,7 +482,7 @@ export async function render(el, ctx) {
     const q = fuel.actual || fuel.estimate;
     return html`<section class="card">
       <div class="card-head"><h3>${ic('fuel', 'sm')} ${fuel.actual ? 'Trip cost' : 'Quote estimate'}</h3>
-        <span class="badge ${q.source === 'gps' ? 's-delivered' : 'b-outline'}">${q.source === 'gps' ? 'GPS distance' : 'Estimated'}</span></div>
+        <span class="badge ${q.source === 'gps' ? 's-delivered' : q.source === 'google' ? 's-assigned' : 'b-outline'}" title="${q.source === 'google' ? 'Distance along roads from Google Maps' : q.source === 'gps' ? "Distance from the rider's GPS" : 'Straight-line distance between stops × road factor'}">${q.source === 'gps' ? 'GPS distance' : q.source === 'google' ? html`${ic('route')}Road distance` : 'Estimated'}</span></div>
       <div class="card-body stack-sm">
         ${breakdown(q, fuel.settings)}
         ${fuel.actual ? html`<p class="faint" style="font-size:12px">Quoted before the trip: ${kes(fuel.estimate.total)} for ≈${fuel.estimate.km} km.</p>` : ''}

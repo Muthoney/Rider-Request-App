@@ -4,6 +4,7 @@ import { parseWhatsApp, parsePin } from '../whatsapp.js';
 import { renderMap, placePoints } from '../map.js';
 import { isInKenya } from '../kenya.js';
 import { quote, routeKm, estimateMinutes, kes } from '../fuel.js';
+import { getConfig } from '../config.js';
 import { detailsFields, readDetails, detailLists, detailsText, missingDetails, DETAILS_HINT } from '../stops.js';
 
 const SAMPLE = `[07/11/2026, 09:14] Joy (Studio): Hi dispatch 👋
@@ -58,6 +59,18 @@ export async function render(el, ctx) {
   const fromRecent = (addr) => recentAll.find((x) => x.address.toLowerCase() === String(addr).trim().toLowerCase());
   let fuelSettings = null;
   api.get('/api/fuel/settings').then((r) => { fuelSettings = r.settings; refreshSummary(); }).catch(() => {});
+  // Road distance from Google (when the server has a key): fetched per set of stops, shown when it arrives.
+  let roadQuotes = false;
+  getConfig().then((c) => { roadQuotes = c.routing === 'google'; refreshSummary(); }).catch(() => {});
+  const roadQuote = new Map(); // stops key → quote, or 'pending' / 'failed'
+  function fetchRoadQuote(key, placed) {
+    if (roadQuote.has(key)) return;
+    roadQuote.set(key, 'pending');
+    api.post('/api/fuel/quote', { stops: placed.map((p) => ({ lat: p.lat, lng: p.lng })) })
+      .then((r) => { roadQuote.set(key, r.source === 'google' ? r.quote : 'failed'); })
+      .catch(() => { roadQuote.set(key, 'failed'); })
+      .finally(() => { if (ctx.isCurrent()) refreshSummary(); });
+  }
   let schedule = !!state.scheduledAt;
   // Opened from a "Schedule" button: start in scheduling mode with tomorrow 9:00 proposed.
   if (!editing && ctx.query.get('schedule') === '1') {
@@ -150,10 +163,16 @@ export async function render(el, ctx) {
       ...state.dropoffs.map((d, i) => ({ label: String(i + 1), kind: 'drop', address: d.address, lat: d.lat, lng: d.lng })),
     ].filter((p) => p.address || p.lat != null);
     const placed = placePoints(pts).filter((p) => !p.unplaced);
-    let est = null;
+    let est = null, road = null;
     if (fuelSettings && placed.length >= 2) {
       const km = routeKm(placed, fuelSettings.roadFactor);
       est = quote({ km, minutes: estimateMinutes(km, state.dropoffs.length + 1 + state.extraPickups.length) }, fuelSettings);
+      if (roadQuotes) {
+        const key = placed.map((p) => `${(+p.lat).toFixed(5)},${(+p.lng).toFixed(5)}`).join('|');
+        fetchRoadQuote(key, placed);
+        road = roadQuote.get(key);
+        if (road && typeof road === 'object') est = road;
+      }
     }
     return html`
       <div class="card-head"><h3>Summary</h3>${state.priority === 'urgent' ? html`<span class="badge p-urgent">${ic('flag')}Urgent</span>` : ''}</div>
@@ -164,7 +183,8 @@ export async function render(el, ctx) {
           <dt>Pickup</dt><dd>${schedule && state.scheduledAt ? html`<span class="badge s-scheduled">${ic('calendar')}Scheduled</span> ${new Date(state.scheduledAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} <span class="muted">(${timeAgo(state.scheduledAt)})</span>` : schedule ? html`<span class="muted">Choose a date and time</span>` : 'As soon as possible'}</dd>
           <dt>Stops</dt><dd>${state.extraPickups.length + 1} pickup${state.extraPickups.length ? 's' : ''} · ${state.dropoffs.length} drop-off${state.dropoffs.length > 1 ? 's' : ''}</dd>
           <dt>Handling</dt><dd>${state.handling.length ? state.handling.map((h) => HANDLING[h].label).join(', ') : 'Standard'}</dd>
-          <dt>Quote</dt><dd>${est ? html`<b>${kes(est.total)}</b> <span class="muted">≈ ${est.km} km · ${est.minutes} min · ${est.energy} ${est.unit} ${est.vehicle === 'electric' ? 'electricity' : 'fuel'}</span>` : html`<span class="muted">Add Kenyan addresses or pins to estimate</span>`}</dd>
+          <dt>Quote</dt><dd>${est ? html`<b>${kes(est.total)}</b> <span class="muted">≈ ${est.km} km · ${est.minutes} min · ${est.energy} ${est.unit} ${est.vehicle === 'electric' ? 'electricity' : 'fuel'}</span>
+            <br><span class="faint" style="font-size:12px">${road && typeof road === 'object' ? html`${ic('route', 'sm')} Road distance (Google Maps)` : road === 'pending' ? 'Rough estimate · checking the road distance…' : 'Rough estimate (straight line between stops)'}</span>` : html`<span class="muted">Add Kenyan addresses or pins to estimate</span>`}</dd>
         </dl>
         ${state.category !== 'general' ? html`<div class="alert info">${ic(CATEGORY[state.category].icon, 'sm')}<span>${CATEGORY[state.category].label} work is reserved for designated riders. Dispatch must record a reason to substitute.</span></div>` : ''}
       </div>`;
