@@ -668,6 +668,13 @@ button.chip { font: inherit; cursor: pointer; }
 @keyframes cta-glow { 0%, 100% { box-shadow: 0 14px 30px -10px rgba(0, 0, 0, .35), 0 0 0 0 rgba(255, 255, 255, .55); } 50% { box-shadow: 0 14px 30px -10px rgba(0, 0, 0, .35), 0 0 0 8px rgba(255, 255, 255, 0); } }
 .cta-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; border-radius: 13px; color: #fff; font-weight: 700; text-decoration: none; border: 1.5px solid rgba(255, 255, 255, .55); background: rgba(255, 255, 255, .08); }
 .cta-ghost:hover { background: rgba(255, 255, 255, .18); }
+.cta-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
+.cta-links a { display: inline-flex; align-items: center; gap: 5px; color: rgba(255, 255, 255, .92); font-size: 13px; font-weight: 600; text-decoration: none; }
+.cta-links a:hover { color: #fff; text-decoration: underline; }
+.log-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.log-filter .field { gap: 4px; }
+.log-filter .input { height: 38px; }
+.log-filter .search { flex: 1 1 200px; }
 
 .wa-banner {
   display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 18px; border-radius: 16px; text-decoration: none; color: inherit;

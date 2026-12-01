@@ -17,6 +17,20 @@ export async function render(el, ctx) {
   let pendingOt = [];
   let mine = null;
   let me = { ...ctx.user };
+  // Shift log filter (staff): a date range picked from calendars, plus a rider search.
+  const dayInput = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+  let logFrom = dayInput(Date.now() - 7 * 864e5);
+  let logTo = dayInput(Date.now());
+  let logQ = '';
+  const logRange = () => {
+    const from = new Date(`${logFrom}T00:00`), to = new Date(`${logTo}T00:00`);
+    to.setDate(to.getDate() + 1); // inclusive end day
+    return { from: from.toISOString(), to: to.toISOString() };
+  };
+  const loadLog = async () => {
+    const { from, to } = logRange();
+    report = await api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] }));
+  };
   let trackerOff = () => {};
   ctx.onCleanup(() => trackerOff());
 
@@ -26,7 +40,7 @@ export async function render(el, ctx) {
     const [shifts, stats, rep, ot, sm] = await Promise.all([
       api.get(`/api/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
       staff ? api.get('/api/stats') : Promise.resolve(null),
-      api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] })),
+      staff ? loadLog().then(() => report) : api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] })),
       api.get(`/api/overtime${staff ? '?status=pending' : ''}`).catch(() => ({ overtime: [] })),
       staff ? Promise.resolve(null) : api.get('/api/shift/me').catch(() => null),
     ]);
@@ -69,9 +83,9 @@ export async function render(el, ctx) {
       </div>
     </section>`;
 
-  const done = () => report.shifts.filter((x) => !x.inProgress);
+  const done = () => report.shifts.filter((x) => !x.inProgress && (!logQ || x.rider.name.toLowerCase().includes(logQ.toLowerCase())));
   const logTable = () => done().length ? html`<div class="table-wrap"><table class="table"><thead><tr>${staff ? html`<th>Rider</th>` : ''}<th>Started</th><th>Ended</th><th>Length</th><th>Standard</th><th>Overtime</th></tr></thead><tbody>
-    ${done().slice(0, 60).map((s) => html`<tr>${staff ? html`<td>${s.rider.name}</td>` : ''}<td class="nowrap">${fmtDateTime(s.startsAt)}</td><td class="nowrap">${fmtDateTime(s.endsAt)}</td>
+    ${done().slice(0, 500).map((s) => html`<tr>${staff ? html`<td>${s.rider.name}</td>` : ''}<td class="nowrap">${fmtDateTime(s.startsAt)}</td><td class="nowrap">${fmtDateTime(s.endsAt)}</td>
       <td class="nowrap">${dur(s.minutes * 60e3)}</td><td class="nowrap muted">${dur(s.plannedMinutes * 60e3)}</td>
       <td class="nowrap">${s.overtimeMinutes ? html`${dur(s.overtimeMinutes * 60e3)}${s.unapprovedOvertimeMinutes ? html` <span class="badge s-failed">${dur(s.unapprovedOvertimeMinutes * 60e3)} not approved</span>` : html` <span class="badge s-delivered">approved</span>`}` : html`<span class="muted">—</span>`}</td></tr>`)}
     </tbody></table></div>` : html`<div class="card-body muted">None</div>`;
@@ -124,8 +138,13 @@ export async function render(el, ctx) {
         ${riders.length ? html`<div class="shift-grid">${riders.map(card)}</div>` : html`<div class="card">${empty('bike', 'No riders yet')}</div>`}
         ${approvals()}
         <section class="card" style="margin-top:20px">
-          <div class="card-head"><div><h2>Shift log</h2><p>Last 7 days</p></div>${exportBtn()}</div>
-          ${logTable()}
+          <div class="card-head"><h2>Shift log</h2>${exportBtn()}</div>
+          <form class="log-filter" id="log-filter" novalidate>
+            <div class="field"><label for="lf-from">From</label><input class="input" type="date" id="lf-from" name="from" value="${logFrom}" max="${logTo}"></div>
+            <div class="field"><label for="lf-to">To</label><input class="input" type="date" id="lf-to" name="to" value="${logTo}" min="${logFrom}" max="${dayInput(Date.now())}"></div>
+            <div class="search">${ic('search', 'sm')}<input id="lf-q" placeholder="Search rider…" value="${logQ}" aria-label="Search rider"></div>
+          </form>
+          <div id="log-table">${logTable()}</div>
         </section>`);
     } else {
       const rd = riders[0];
@@ -150,6 +169,21 @@ export async function render(el, ctx) {
         const box = el.querySelector('#loc');
         if (box) box.innerHTML = String(html`<span class="loc ${t.status}">${ic(t.status === 'live' ? 'gps' : 'gpsOff', 'sm')}${t.message}</span>`);
       });
+    }
+    const lf = el.querySelector('#log-filter');
+    if (lf) {
+      lf.addEventListener('submit', (e) => e.preventDefault());
+      lf.addEventListener('change', async (e) => {
+        if (!['from', 'to'].includes(e.target.name)) return;
+        const f = lf.from.value, t = lf.to.value;
+        if (!f || !t) return;
+        if (f > t) { toast('Start date is after the end date.', 'warn'); return; }
+        logFrom = f; logTo = t;
+        await loadLog();
+        if (ctx.isCurrent()) paint();
+      });
+      const qi = el.querySelector('#lf-q');
+      qi.addEventListener('input', () => { logQ = qi.value.trim(); el.querySelector('#log-table').innerHTML = String(logTable()); });
     }
     el.querySelector('[data-export]')?.addEventListener('click', () => {
       if (!done().length) { toast('No shifts to export yet.', 'warn'); return; }
@@ -204,5 +238,5 @@ export async function render(el, ctx) {
   };
   paint();
   ctx.onLive(async () => { try { await load(); paint(); } catch {} }, ['shifts', 'riders']);
-  ctx.poll(async () => { if (!document.querySelector('.modal-back') && !el.querySelector('#ot-form:focus-within')) { try { await load(); paint(); } catch {} } }, 30000);
+  ctx.poll(async () => { if (!document.querySelector('.modal-back') && !el.querySelector('#ot-form:focus-within, #log-filter:focus-within')) { try { await load(); paint(); } catch {} } }, 30000);
 }
