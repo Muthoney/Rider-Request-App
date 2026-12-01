@@ -81,7 +81,7 @@ export async function render(el, ctx) {
   let parsed = null;
   const showImport = ctx.query.get('import') === '1';
 
-  const PIN_HINT = 'Kenya only. Without a pin, the map uses the landmark or street named in the address.';
+  const PIN_HINT = 'Kenya only';
   /** Address with "Find on map", a pin status line and (folded away) a pin/link paste box. */
   const addressField = (prefix, stop, i, label, placeholder) => html`
     <div class="field full"><label for="${prefix}-address">${label}</label>
@@ -90,7 +90,7 @@ export async function render(el, ctx) {
         <button type="button" class="btn" data-find="${i}" title="Find this address on the map (Kenya)">${ic('search', 'sm')}<span class="hide-xs">Find</span></button>
       </div>
       <div class="place-results" data-results="${i}" hidden></div>
-      <span class="hint" data-pin-status="${i}">${stop.lat != null ? html`<span class="coord-ok">${ic('check', 'sm')} On the map</span>` : html`Tap <b>Find</b> to place it on the map, or <button type="button" class="link-btn" data-show-pin="${i}">paste a map pin</button>.`}</span>
+      <span class="hint" data-pin-status="${i}">${stop.lat != null ? html`<span class="coord-ok">${ic('check', 'sm')} On the map</span>` : html`<button type="button" class="link-btn" data-show-pin="${i}">Paste a map pin</button>`}</span>
       <div class="pin-box" data-pin-box="${i}" ${stop.lat != null ? '' : 'hidden'}>
         <div class="input-icon">${ic('pin', 'sm')}<input class="input" id="${prefix}-pin" data-pin="${i}" placeholder="Paste a Google Maps link or “-1.28, 36.82”" value="${stop.lat != null ? `${stop.lat}, ${stop.lng}` : ''}" aria-label="Map pin"></div>
       </div>
@@ -177,16 +177,15 @@ export async function render(el, ctx) {
     return html`
       <div class="card-head"><h3>Summary</h3>${state.priority === 'urgent' ? html`<span class="badge p-urgent">${ic('flag')}Urgent</span>` : ''}</div>
       <div class="card-body stack">
-        ${pts.length ? raw(renderMap(pts, { width: 360, height: 210, compact: true })) : html`<div class="map" style="height:150px;display:grid;place-items:center;color:var(--muted)">${ic('pin')} Add addresses to preview the route</div>`}
+        ${pts.length ? raw(renderMap(pts, { width: 360, height: 210, compact: true })) : html`<div class="map" style="height:150px;display:grid;place-items:center;color:var(--muted)">${ic('pin')} No stops yet</div>`}
         <dl class="kv" style="grid-template-columns:96px 1fr">
           <dt>Category</dt><dd>${CATEGORY[state.category].label}</dd>
           <dt>Pickup</dt><dd>${schedule && state.scheduledAt ? html`<span class="badge s-scheduled">${ic('calendar')}Scheduled</span> ${new Date(state.scheduledAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} <span class="muted">(${timeAgo(state.scheduledAt)})</span>` : schedule ? html`<span class="muted">Choose a date and time</span>` : 'As soon as possible'}</dd>
           <dt>Stops</dt><dd>${state.extraPickups.length + 1} pickup${state.extraPickups.length ? 's' : ''} · ${state.dropoffs.length} drop-off${state.dropoffs.length > 1 ? 's' : ''}</dd>
           <dt>Handling</dt><dd>${state.handling.length ? state.handling.map((h) => HANDLING[h].label).join(', ') : 'Standard'}</dd>
           <dt>Quote</dt><dd>${est ? html`<b>${kes(est.total)}</b> <span class="muted">≈ ${est.km} km · ${est.minutes} min · ${est.energy} ${est.unit} ${est.vehicle === 'electric' ? 'electricity' : 'fuel'}</span>
-            <br><span class="faint" style="font-size:12px">${road && typeof road === 'object' ? html`${ic('route', 'sm')} Road distance (Google Maps)` : road === 'pending' ? 'Rough estimate · checking the road distance…' : 'Rough estimate (straight line between stops)'}</span>` : html`<span class="muted">Add Kenyan addresses or pins to estimate</span>`}</dd>
+            <br><span class="faint" style="font-size:12px">${road && typeof road === 'object' ? html`${ic('route', 'sm')} By road` : road === 'pending' ? 'Checking roads…' : 'Straight-line estimate'}</span>` : html`<span class="muted">—</span>`}</dd>
         </dl>
-        ${state.category !== 'general' ? html`<div class="alert info">${ic(CATEGORY[state.category].icon, 'sm')}<span>${CATEGORY[state.category].label} work is reserved for designated riders. Dispatch must record a reason to substitute.</span></div>` : ''}
       </div>`;
   }
 
@@ -209,8 +208,7 @@ export async function render(el, ctx) {
     el.innerHTML = String(html`
     <div class="crumbs"><a href="#/requests">Requests</a>${ic('chevronRight', 'sm')}<span>${editing ? existing.ref : 'New'}</span></div>
     <div class="page-head">
-      <div><h1>${editing ? `Edit ${existing.ref}` : schedule ? 'Schedule a delivery' : 'New delivery request'}</h1>
-        <p>${editing ? 'Changes are version-checked, so you will never overwrite someone else’s update.' : 'Tell us what is moving, where from and where to. A dispatcher will assign a rider.'}</p></div>
+      <div><h1>${editing ? `Edit ${existing.ref}` : schedule ? 'Schedule a delivery' : 'New delivery request'}</h1></div>
     </div>
     <div class="grid g-main-wide">
       <form id="rf" class="stack" novalidate>
@@ -218,7 +216,7 @@ export async function render(el, ctx) {
         ${detailLists()}
         <datalist id="rr-recent">${recentAll.map((x) => html`<option value="${x.address}"></option>`)}</datalist>
         <section class="card">
-          <div class="card-head"><span class="section-title"><span class="si">${ic('package', 'sm')}</span><div><h2>What &amp; when</h2><p>Only the description is required here</p></div></span></div>
+          <div class="card-head"><span class="section-title"><span class="si">${ic('package', 'sm')}</span><h2>What &amp; when</h2></span></div>
           <div class="card-body stack">
             <div class="field"><label for="title">What is being delivered?</label>
               <input class="input" id="title" name="title" maxlength="120" required value="${state.title}" placeholder="e.g. Signed contracts for client review"></div>
@@ -238,7 +236,7 @@ export async function render(el, ctx) {
               </div>
               <div class="chips" role="group" aria-label="Quick picks">${presets().map(([label, d]) => html`
                 <button type="button" class="chip" data-preset="${d.toISOString()}">${ic('clock', 'sm')}${label}</button>`)}</div>
-              <span class="hint" id="s-hint">Up to ${MAX_DAYS} days ahead. Dispatch assigns a rider before the pickup time, and the rider is notified.</span>
+              <span class="hint" id="s-hint">Up to ${MAX_DAYS} days ahead</span>
             </div>
             <div class="field"><span class="label">Type of work</span>
               <div class="seg fill" role="radiogroup" aria-label="Category">${Object.entries(CATEGORY).map(([k, c]) => html`
@@ -275,7 +273,7 @@ export async function render(el, ctx) {
 
         <section class="card">
           <details class="more card-more" ${state.handling.length || state.handlingNotes || state.notes ? 'open' : ''}>
-            <summary class="card-head"><span class="section-title"><span class="si">${ic('hand', 'sm')}</span><div><h2>Handling &amp; notes</h2><p>${state.handling.length ? state.handling.map((h) => HANDLING[h].label).join(', ') : 'Optional: fragile, confidential, cash, signature needed…'}</p></div></span>${ic('chevronDown', 'sm')}</summary>
+            <summary class="card-head"><span class="section-title"><span class="si">${ic('hand', 'sm')}</span><div><h2>Handling &amp; notes</h2><p>${state.handling.length ? state.handling.map((h) => HANDLING[h].label).join(', ') : 'Optional'}</p></div></span>${ic('chevronDown', 'sm')}</summary>
             <div class="card-body stack">
               <div class="chips">${Object.entries(HANDLING).map(([k, h]) => html`
                 <label class="chip"><input type="checkbox" name="handling" value="${k}" ${state.handling.includes(k) ? 'checked' : ''}>${ic(h.icon, 'sm')}${h.label}</label>`)}</div>
@@ -293,13 +291,12 @@ export async function render(el, ctx) {
       <aside class="stack sticky">
         <section class="card wa">
           <div class="card-head">
-            <span class="section-title"><span class="wa-ic">${ic('whatsapp', 'sm')}</span><div><h3>Import from WhatsApp</h3><p>Paste a message and map pins</p></div></span>
+            <span class="section-title"><span class="wa-ic">${ic('whatsapp', 'sm')}</span><h3>Import from WhatsApp</h3></span>
           </div>
           <div class="card-body stack-sm">
             <textarea class="input" id="wa-text" rows="${showImport ? 9 : 5}" placeholder="Paste the WhatsApp message here…" aria-label="WhatsApp message"></textarea>
             <div class="row"><button type="button" class="btn sm" id="wa-parse">${ic('wand', 'sm')} Read message</button><button type="button" class="btn sm ghost" id="wa-sample">Try an example</button></div>
             <div id="wa-out">${importPreview()}</div>
-            <p class="faint" style="font-size:12px">Paste-in import only: reading a message here sends nothing to WhatsApp.</p>
           </div>
         </section>
         <section class="card" id="summary">${summary()}</section>
@@ -428,8 +425,8 @@ export async function render(el, ctx) {
         box.hidden = false;
         box.innerHTML = String(results.length ? html`
           ${results.map((r, n) => html`<button type="button" class="place" data-n="${n}">${ic('pin', 'sm')}<span class="grow"><b>${r.label}</b><small>${r.address}</small></span>${r.approximate ? html`<span class="badge b-outline">≈ area</span>` : ''}</button>`)}
-          <small class="faint">${source === 'google' ? 'Results from Google Maps, limited to Kenya' : 'Kenyan landmarks, streets and areas (approximate)'}</small>`
-          : html`<p class="muted" style="font-size:13px">Nothing found in Kenya for “${q}”. Try a landmark, building, street or area name.</p>`);
+          ${source === 'google' ? '' : html`<small class="faint">Approximate</small>`}`
+          : html`<p class="muted" style="font-size:13px">No match in Kenya for “${q}”.</p>`);
         box.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => {
           const r = results[+x.dataset.n];
           stop.lat = r.lat; stop.lng = r.lng;
@@ -459,7 +456,7 @@ export async function render(el, ctx) {
     parsed = null;
     paint();
     el.querySelector('#wa-text').value = keepText;
-    toast('Form filled from the message — check the details before submitting.');
+    toast('Form filled — check it before submitting.');
   }
   const strip = (s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== ''));
 
@@ -480,13 +477,13 @@ export async function render(el, ctx) {
     if (schedule && !state.scheduledAt) missing.push(f.sDate.value ? f.sTime : f.sDate);
     if (missing.length) {
       missing.forEach((x) => x.setAttribute('aria-invalid', 'true'));
-      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>Fill in the highlighted fields: what is being delivered, the pickup address and every drop-off address${missingDet.length ? ', and the building details for every pickup and drop-off (write N/A where one doesn’t apply)' : ''}${schedule ? ', and the pickup date and time' : ''}.</span>`);
+      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>Fill in the highlighted fields${missingDet.length ? ' (N/A where none)' : ''}.</span>`);
       errBox.hidden = false; missing[0].focus();
       return;
     }
     if (schedule && new Date(state.scheduledAt) < Date.now()) {
       f.sTime.setAttribute('aria-invalid', 'true');
-      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>The scheduled pickup is in the past. Choose a future date and time.</span>`);
+      errBox.innerHTML = String(html`${ic('alert', 'sm')}<span>That time has passed.</span>`);
       errBox.hidden = false; f.sDate.focus();
       return;
     }
@@ -507,7 +504,7 @@ export async function render(el, ctx) {
         ctx.navigate(`/requests/${res.request.id}`);
       } catch (err) {
         if (err.code === 'stale') {
-          errBox.innerHTML = String(html`${ic('alert', 'sm')}<span><b>Someone else updated this request while you were editing.</b> Reload to see their changes, then re-apply yours.</span>
+          errBox.innerHTML = String(html`${ic('alert', 'sm')}<span><b>Changed by someone else.</b> Reload, then re-apply your edits.</span>
             <button type="button" class="btn sm" id="reload">Reload</button>`);
           errBox.hidden = false;
           errBox.querySelector('#reload').addEventListener('click', () => render(el, ctx));
@@ -521,7 +518,7 @@ export async function render(el, ctx) {
   }
 
   if (editing && !['pending', 'assigned'].includes(existing.status)) {
-    el.innerHTML = String(html`<div class="card"><div class="empty"><div class="art">${ic('lock')}</div><h3>This request can't be edited</h3><p>Requests are locked once items are collected.</p><a class="btn" href="#/requests/${existing.id}">Back to request</a></div></div>`);
+    el.innerHTML = String(html`<div class="card"><div class="empty"><div class="art">${ic('lock')}</div><h3>Locked after collection</h3><a class="btn" href="#/requests/${existing.id}">Back to request</a></div></div>`);
     return;
   }
   paint();

@@ -83,9 +83,7 @@ export async function render(el, ctx) {
     const counts = { waiting: waiting.length, available: avail.length, unavailable: unavail.length };
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Dispatch board</h1><p>${writer
-          ? 'Drag a waiting request onto an available rider, or tap Assign. Riders can also accept open jobs themselves.'
-          : 'Live view of waiting work and rider availability.'}</p></div>
+        <div><h1>Dispatch board</h1></div>
         <div class="row wrap">
           ${writer ? '' : readOnlyChip()}
           <div class="seg" role="group" aria-label="Filter requests">
@@ -128,7 +126,7 @@ export async function render(el, ctx) {
               ${avail.length ? html`<span class="live-pill"><i></i>On shift</span>` : ''}
             </header>
             ${avail.length ? html`<div class="rider-grid">${avail.map((rd) => riderLane(rd, true))}</div>`
-              : html`<div class="zone-empty">${ic('power')}<p><b>No riders on shift.</b> ${writer ? html`Switch riders on from <a href="#/shifts">Shifts</a>.` : 'Riders appear here when they switch on.'}</p></div>`}
+              : html`<div class="zone-empty">${ic('power')}<p><b>Nobody clocked in.</b> ${writer ? html`<a href="#/shifts">Shifts</a>` : ''}</p></div>`}
           </section>
           <section class="zone zone-unavailable" aria-label="Unavailable riders">
             <header class="zone-head">
@@ -136,7 +134,7 @@ export async function render(el, ctx) {
               <div class="grow"><h2>Unavailable riders</h2><small>${[inGarage ? `${inGarage} in garage / service` : '', `${unavail.length - inGarage} clocked out`].filter(Boolean).join(' · ')}</small></div>
             </header>
             ${unavail.length ? html`<div class="rider-grid compact">${unavail.map((rd) => riderLane(rd, false))}</div>`
-              : html`<div class="zone-empty">${ic('checkCircle')}<p>Every rider is on shift and on the road.</p></div>`}
+              : html`<div class="zone-empty">${ic('checkCircle')}<p>None</p></div>`}
           </section>
         </div>
       </div>`);
@@ -167,7 +165,7 @@ export async function render(el, ctx) {
     el.querySelector('#refresh').addEventListener('click', async () => { await load(); paint(); toast('Board refreshed'); });
     el.querySelector('#announce')?.addEventListener('click', async () => {
       const data = await openModal({
-        title: 'Send an announcement', subtitle: 'Shown in the app straight away. Mark it important to also send it by SMS to anyone who does not see it.', iconName: 'megaphone',
+        title: 'Send an announcement', subtitle: 'Important ones also go by SMS', iconName: 'megaphone',
         body: html`<div class="field"><label for="an-t">Message</label><textarea class="input" id="an-t" name="text" maxlength="300" rows="3" required placeholder="e.g. Heavy traffic on Mombasa Road — use Lang'ata Road" autofocus></textarea></div>
           <div class="field"><label for="an-a">Send to</label><select class="input" id="an-a" name="audience"><option value="on_shift">Riders on shift</option><option value="riders">All riders</option><option value="everyone">Everyone in the company</option></select></div>
           <label class="switch"><input type="checkbox" name="important"> Important (SMS if not seen)</label>`,

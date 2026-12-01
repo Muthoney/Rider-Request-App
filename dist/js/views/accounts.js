@@ -3,12 +3,12 @@ import { html, ic, avatar, roleBadge, tagBadges, timeAgo, openModal, toast, conf
 
 function tempPasswordDialog(user, password) {
   return openModal({
-    title: 'Temporary password issued', subtitle: `Share it privately with ${user.name}. It is shown only once and expires in 72 hours.`, iconName: 'key',
+    title: 'Temporary password issued', subtitle: `For ${user.name} · shown once · expires in 72 h`, iconName: 'key',
     body: html`
       <div class="field"><span class="label">Email</span><div class="input mono" style="display:flex;align-items:center">${user.email}</div></div>
       <div class="field"><span class="label">Temporary password</span>
         <div class="row"><input class="input mono" id="tp" readonly value="${password}" style="font-size:16px;letter-spacing:.04em"><button type="button" class="btn" id="copy">${ic('copy', 'sm')} Copy</button></div></div>
-      <div class="alert info">${ic('lock', 'sm')}<span>They'll be asked to replace it with a password of at least 12 characters when they first sign in.</span></div>`,
+      <div class="alert info">${ic('lock', 'sm')}<span>Replaced at first sign-in.</span></div>`,
     actions: html`<button class="btn primary" type="submit">Done</button>`,
     onMount: ({ form, close, el }) => {
       el.querySelector('#copy').addEventListener('click', async () => {
@@ -32,7 +32,6 @@ function accountForm(u = null) {
           <label class="chip"><input type="checkbox" name="tags" value="triangle" ${u?.tags?.includes('triangle') ? 'checked' : ''}>${ic('triangle', 'sm')} Triangle</label>
           <label class="chip"><input type="checkbox" name="tags" value="finance" ${u?.tags?.includes('finance') ? 'checked' : ''}>${ic('coins', 'sm')} Finance</label>
         </div>
-        <span class="hint">Designated riders get reserved work; assigning them other jobs while reserved work waits needs a recorded override. Riders only see open jobs their designation allows.</span>
       </div>
       <div class="field full" data-tags>
         <span class="label">Motorcycle</span>
@@ -40,7 +39,6 @@ function accountForm(u = null) {
           <label><input type="radio" name="vehicle" value="petrol" ${(u?.vehicle || 'petrol') === 'petrol' ? 'checked' : ''}>${ic('fuel', 'sm')} Petrol</label>
           <label><input type="radio" name="vehicle" value="electric" ${u?.vehicle === 'electric' ? 'checked' : ''}>${ic('zap', 'sm')} Electric</label>
         </div>
-        <span class="hint">Trip costs and quotes use litres of fuel or kWh of electricity accordingly.</span>
       </div>
     </div>
     <p class="error-text" id="aerr" hidden></p>`;
@@ -52,7 +50,7 @@ export async function render(el, ctx) {
   let q = '';
 
   const editDialog = (u) => openModal({
-    title: u ? `Edit ${u.name}` : 'Create account', subtitle: u ? u.email : 'A temporary password is generated for the first sign-in.', iconName: u ? 'edit' : 'user',
+    title: u ? `Edit ${u.name}` : 'Create account', subtitle: u ? u.email : '', iconName: u ? 'edit' : 'user',
     body: accountForm(u),
     actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${u ? 'Save changes' : 'Create account'}</button>`,
     onMount: ({ form, close }) => {
@@ -81,7 +79,7 @@ export async function render(el, ctx) {
     const count = (r) => users.filter((u) => r === 'all' || u.role === r).length;
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Manage accounts</h1><p>Create accounts, set roles, rider designations and vehicles, and issue temporary passwords. Managers have read-only access; dispatchers can make changes.</p></div>
+        <div><h1>Manage accounts</h1></div>
         <button class="btn primary" id="create">${ic('plus', 'sm')} Create account</button>
       </div>
       <div class="tabs">${['all', 'admin', 'manager', 'dispatcher', 'requester', 'rider'].map((r) => html`
@@ -103,7 +101,7 @@ export async function render(el, ctx) {
               ${u.id !== ctx.user.id ? html`<button class="btn sm ghost ${u.active ? 'danger' : ''}" data-toggle="${u.id}">${u.active ? 'Deactivate' : 'Reactivate'}</button>` : ''}
             </td>
           </tr>`)}</tbody></table>
-        ${list.length ? '' : empty('users', 'No accounts', 'No one matches this filter.')}</div></div>`);
+        ${list.length ? '' : empty('users', 'No matches')}</div></div>`);
 
     el.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => { roleFilter = b.dataset.r; paint(); }));
     const input = el.querySelector('#uq');

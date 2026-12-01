@@ -95,7 +95,7 @@ export async function render(el, ctx) {
     const list = filtered();
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>${staff ? 'Requests' : 'My requests'}</h1><p>${staff ? 'Every delivery request across your company.' : 'Deliveries you have requested.'}</p></div>
+        <div><h1>${staff ? 'Requests' : 'My requests'}</h1></div>
         <div class="row wrap">
           ${ctx.user.role === 'manager' ? readOnlyChip() : ''}
           ${exportBtn()}
@@ -116,10 +116,7 @@ export async function render(el, ctx) {
         </div>
       </div>
       ${list.length ? (view === 'cards' ? cardView(list) : tableView(list))
-        : html`<div class="card">${empty(status === 'scheduled' ? 'calendar' : 'inbox', q ? 'No matches' : status === 'scheduled' ? 'No scheduled pickups' : 'No requests here',
-          q ? `Nothing matches “${q}”.` : status === 'scheduled' ? 'Book future deliveries ahead of time and they will be listed here.' : 'Requests in this state will show up here.',
-          canRequest(ctx.user) ? (status === 'scheduled' ? html`<a class="btn primary" href="#/requests/new?schedule=1">${ic('calendarPlus', 'sm')} Schedule a delivery</a>`
-            : html`<a class="btn primary" href="#/requests/new">${ic('plus', 'sm')} Create a request</a>`) : '')}</div>`}`);
+        : html`<div class="card">${empty(status === 'scheduled' ? 'calendar' : 'inbox', q ? `No match for “${q}”` : 'Empty')}</div>`}`);
 
     el.querySelector('[data-export]').addEventListener('click', () => exportList(list));
 

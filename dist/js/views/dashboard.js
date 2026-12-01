@@ -87,13 +87,13 @@ export async function render(el, ctx) {
       ${activity.length ? html`<div class="timeline">${activity.map((a) => html`
         <div class="tl a-${a.action}"><span class="ic">${ic(activityIcon(a.action))}</span>
           <div><div class="msg">${a.message}${a.ref ? html` · <a href="#/requests/${a.requestId}" class="mono">${a.ref}</a>` : ''}</div><div class="when">${timeAgo(a.createdAt)}</div></div></div>`)}</div>`
-      : empty('activity', 'No activity yet', 'Actions on requests will appear here.')}
+      : empty('activity', 'No activity yet')}
     </section>`;
 
   const chartCard = () => html`
     <section class="card">
       <div class="card-head">
-        <div><h2>Last 7 days</h2><p>Requests created vs delivered per day</p></div>
+        <h2>Last 7 days</h2>
         <div class="legend" aria-hidden="true"><span><i style="background:var(--series-1)"></i>Created</span><span><i style="background:var(--series-2)"></i>Delivered</span></div>
       </div>
       <div class="card-body">
@@ -107,7 +107,7 @@ export async function render(el, ctx) {
 
   const movingCard = (moving) => html`
     <section class="card">
-      <div class="card-head"><div><h2>On the move</h2><p>Assigned and in-transit deliveries</p></div></div>
+      <div class="card-head"><h2>On the move</h2></div>
       ${moving.length ? html`<div class="grid g-2" style="padding:16px">${moving.map((r) => html`
         <a class="req-card ${r.priority === 'urgent' ? 'urgent' : ''} cat-${r.category}" href="#/requests/${r.id}">
           <div class="row between"><span class="mono muted">${r.ref}</span>${statusBadge(r.status)}</div>
@@ -115,7 +115,7 @@ export async function render(el, ctx) {
           ${routeMini(r, 1)}
           <div class="row" style="gap:8px">${avatar(r.rider?.name, 'sm')}<span class="muted" style="font-size:13px">${r.rider?.name}</span></div>
         </a>`)}</div>`
-      : empty('bike', 'Nothing on the road', 'Assigned deliveries will show up here.')}
+      : empty('bike', 'Nothing on the road')}
     </section>`;
 
   /** Requester home: one big call to action, WhatsApp import, then their deliveries. */
@@ -128,15 +128,13 @@ export async function render(el, ctx) {
     <div class="page-head">
       <div>
         <h1>${greeting()}, ${firstName(ctx.user.name)}</h1>
-        <p>${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })} · Here is how your deliveries are moving.</p>
+        <p>${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       </div>
     </div>
 
-    <section class="cta-hero" aria-label="Request a delivery">
+    <section class="cta-hero" aria-label="Book a rider">
       <div class="cta-copy">
-        <span class="cta-kicker">${ic('bike', 'sm')} Need something delivered?</span>
-        <h2>Book a rider in under a minute</h2>
-        <p>Add the pickup and drop-offs. Dispatch, or the first available rider, takes it from there.</p>
+        <h2>Need something moved?</h2>
       </div>
       <div class="cta-actions">
         <a class="cta-btn" href="#/requests/new">${ic('plus', 'lg')}<span>Request a delivery</span></a>
@@ -146,23 +144,22 @@ export async function render(el, ctx) {
 
     <a class="wa-banner" href="#/requests/new?import=1">
       <span class="wa-logo">${ic('whatsapp', 'lg')}</span>
-      <span class="grow"><b>Got a WhatsApp request?</b><span>Paste the message and any map pins. We'll fill in the pickup, drop-offs and contacts for you.</span></span>
-      <span class="btn sm wa-go">${ic('wand', 'sm')} Import a message</span>
+      <span class="grow"><b>Got it on WhatsApp?</b><span>Paste the message to fill the form.</span></span>
+      <span class="btn sm wa-go">${ic('wand', 'sm')} Import</span>
     </a>
 
     <div class="stats four">
       <div class="card stat hero">
         <div class="k"><span class="dot">${ic('clock', 'sm')}</span>Waiting for a rider</div>
         <div class="v">${s.pending || 0}</div>
-        <div class="s">${s.pending ? 'A rider will be assigned shortly' : 'Nothing waiting'}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-scheduled">${ic('calendar', 'sm')}</span>Scheduled</div>
-        <div class="v">${stats.scheduled || 0}</div><div class="s">Future pickups</div>
+        <div class="v">${stats.scheduled || 0}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-collected">${ic('package', 'sm')}</span>In transit</div>
-        <div class="v">${s.collected || 0}</div><div class="s">Collected, en route</div>
+        <div class="v">${s.collected || 0}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-delivered">${ic('checkCircle', 'sm')}</span>Delivered today</div>
@@ -174,26 +171,25 @@ export async function render(el, ctx) {
       <div class="stack">
         <section class="card">
           <div class="card-head">
-            <div><h2>Waiting for a rider</h2><p>Your requests that don't have a rider yet</p></div>
+            <h2>Unassigned</h2>
             <a class="btn sm ghost" href="#/requests?status=pending">View all ${ic('chevronRight', 'sm')}</a>
           </div>
           ${queue.length ? html`<div class="list">${queue.map(queueItem)}</div>`
-            : empty('checkCircle', 'Nothing waiting', 'Every request you made has a rider.', html`<a class="btn primary" href="#/requests/new">${ic('plus', 'sm')} Request a delivery</a>`)}
+            : empty('checkCircle', 'All assigned')}
         </section>
         ${movingCard(moving)}
         ${chartCard()}
       </div>
       <div class="stack">
         <section class="card">
-          <div class="card-head"><div><h2>Upcoming</h2><p>Scheduled pickups</p></div><a class="btn sm ghost" href="#/requests?status=scheduled">All ${ic('chevronRight', 'sm')}</a></div>
+          <div class="card-head"><h2>Upcoming</h2><a class="btn sm ghost" href="#/requests?status=scheduled">All ${ic('chevronRight', 'sm')}</a></div>
           ${upcoming.length ? html`<div class="list">${upcoming.map((r) => html`
             <a class="list-item" href="#/requests/${r.id}">
               <span class="date-chip"><b>${new Date(r.scheduledAt).getDate()}</b><small>${new Date(r.scheduledAt).toLocaleDateString([], { month: 'short' })}</small></span>
               <div class="grow"><span class="req-title">${r.title}</span><div class="req-sub"><span class="mono">${r.ref}</span>·${fmtDateTime(r.scheduledAt)}${r.rider ? html`·${r.rider.name}` : ''}</div></div>
               ${statusBadge(r.status)}
             </a>`)}</div>`
-          : html`<div class="card-body stack-sm" style="justify-items:start"><p class="muted" style="font-size:13px">No scheduled pickups. Book future deliveries ahead of time.</p>
-              <a class="btn sm" href="#/requests/new?schedule=1">${ic('calendarPlus', 'sm')} Schedule a delivery</a></div>`}
+          : html`<div class="card-body muted" style="font-size:13px">None booked</div>`}
         </section>
         ${activityCard()}
       </div>
@@ -220,7 +216,7 @@ export async function render(el, ctx) {
       </div>
       <div class="row wrap">
         ${ctx.user.role === 'manager' ? readOnlyChip() : ''}
-        <a class="btn" href="#/dispatch">${ic('board', 'sm')} Open dispatch board</a>
+        <a class="btn" href="#/dispatch">${ic('board', 'sm')} Dispatch</a>
         ${canRequest(ctx.user) ? html`<a class="btn" href="#/requests/new?schedule=1">${ic('calendarPlus', 'sm')} Schedule</a>
           <a class="btn primary" href="#/requests/new">${ic('plus', 'sm')} New request</a>` : ''}
       </div>
@@ -230,15 +226,15 @@ export async function render(el, ctx) {
       <div class="card stat hero">
         <div class="k"><span class="dot">${ic('clock', 'sm')}</span>Waiting for a rider</div>
         <div class="v">${s.pending || 0}</div>
-        <div class="s">${stats.reservedWaiting ? `${stats.reservedWaiting} reserved (Triangle/Finance)` : 'No reserved work waiting'}</div>
+        <div class="s">${stats.reservedWaiting ? `${stats.reservedWaiting} reserved` : ''}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-assigned">${ic('bike', 'sm')}</span>Assigned</div>
-        <div class="v">${s.assigned || 0}</div><div class="s">Heading to pickup</div>
+        <div class="v">${s.assigned || 0}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-collected">${ic('package', 'sm')}</span>In transit</div>
-        <div class="v">${s.collected || 0}</div><div class="s">Collected, en route</div>
+        <div class="v">${s.collected || 0}</div>
       </div>
       <div class="card stat">
         <div class="k"><span class="dot s-delivered">${ic('checkCircle', 'sm')}</span>Delivered today</div>
@@ -247,7 +243,7 @@ export async function render(el, ctx) {
       <div class="card stat">
         <div class="k"><span class="dot p-urgent">${ic('flag', 'sm')}</span>Urgent open</div>
         <div class="v">${stats.urgentOpen}</div>
-        <div class="s">${stats.avgMinutes ? `Avg. ${stats.avgMinutes} min to deliver (7d)` : 'No deliveries this week yet'}</div>
+        <div class="s">${stats.avgMinutes ? `Avg. ${stats.avgMinutes} min (7d)` : ''}</div>
       </div>
     </div>
 
@@ -255,11 +251,11 @@ export async function render(el, ctx) {
       <div class="stack">
         <section class="card">
           <div class="card-head">
-            <div><h2>Priority queue</h2><p>Urgent first, then Triangle and Finance, then by time</p></div>
+            <h2>Priority queue</h2>
             <a class="btn sm ghost" href="#/requests?status=pending">View all ${ic('chevronRight', 'sm')}</a>
           </div>
           ${queue.length ? html`<div class="list">${queue.map(queueItem)}</div>`
-          : empty('checkCircle', 'Queue is clear', 'Every request has a rider. Nice work.')}
+          : empty('checkCircle', 'Queue is clear')}
         </section>
         ${movingCard(moving)}
         ${chartCard()}
@@ -267,7 +263,7 @@ export async function render(el, ctx) {
 
       <div class="stack">
         <section class="card">
-          <div class="card-head"><div><h2>Riders</h2><p>Open jobs and shift status</p></div><a class="btn sm ghost" href="#/shifts">Shifts</a></div>
+          <div class="card-head"><h2>Riders</h2><a class="btn sm ghost" href="#/shifts">Shifts</a></div>
           <div class="list">${stats.riders.map((r) => html`
             <div class="list-item">
               ${avatar(r.name)}

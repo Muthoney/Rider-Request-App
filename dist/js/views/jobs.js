@@ -23,7 +23,7 @@ function serviceDialog(current) {
   const reason = current?.reason || 'garage';
   return openModal({
     title: current ? 'Update garage status' : 'Motorcycle in the garage?', iconName: 'wrench',
-    subtitle: "Dispatch sees you as unavailable and won't send you jobs until you tap \"I'm back\".",
+    subtitle: '',
     body: html`
       <div class="field"><span class="label">What's happening</span>
         <div class="seg svc-reasons" role="radiogroup" aria-label="Reason">
@@ -32,8 +32,7 @@ function serviceDialog(current) {
       <div class="field"><label for="sv-until">Expected back <span class="muted">(optional)</span></label>
         <input class="input" type="datetime-local" id="sv-until" name="until" value="${toLocalInput(current?.until)}" min="${toLocalInput(new Date().toISOString())}"></div>
       <div class="field"><label for="sv-note">Note for dispatch <span class="muted">(optional)</span></label>
-        <input class="input" id="sv-note" name="note" maxlength="200" value="${current?.note || ''}" placeholder="e.g. Puncture, at the garage on Kirinyaga Road"></div>
-      <p class="faint" style="font-size:12px">Broke down during a job? Use <b>Report emergency</b> on the job instead, so dispatch can reassign it.</p>`,
+        <input class="input" id="sv-note" name="note" maxlength="200" value="${current?.note || ''}" placeholder="e.g. Puncture, at the garage on Kirinyaga Road"></div>`,
     actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('wrench', 'sm')} ${current ? 'Save' : 'Mark unavailable'}</button>`,
     onMount: ({ form, close }) => form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -144,10 +143,10 @@ export async function render(el, ctx) {
     el.innerHTML = String(html`
       <div class="hello">
         <h1>${greeting()}, ${firstName(ctx.user.name)} 👋</h1>
-        <p>${shift.onShift ? `Clocked in since ${fmtTime(shift.onShiftSince)}.` : "You're clocked out. Clock in to start receiving jobs and sharing your location."}${activeRun ? ` Active run: ${activeRun.name}.` : ''}</p>
-        ${offline ? html`<div class="alert warn" style="margin:10px 0">${ic('wifiOff', 'sm')}<span><b>Offline.</b> Showing jobs saved ${timeAgo(new Date(offline).toISOString())}. Record collections and drop-offs as normal; they sync when you're back online.</span></div>` : ''}
+        <p>${shift.onShift ? `Since ${fmtTime(shift.onShiftSince)}` : 'Off duty'}${activeRun ? ` · Run: ${activeRun.name}` : ''}</p>
+        ${offline ? html`<div class="alert warn" style="margin:10px 0">${ic('wifiOff', 'sm')}<span><b>Offline</b> · saved ${timeAgo(new Date(offline).toISOString())}</span></div>` : ''}
         ${sv ? html`<div class="alert err svc-banner" role="status">${ic('wrench')}<div class="grow"><b>${sv.label}</b> since ${fmtDateTime(sv.since)}${sv.until ? html` · expected back <b>${fmtDateTime(sv.until)}</b>` : ''}
-            ${sv.note ? html`<br><span>${sv.note}</span>` : ''}<br><span class="muted">Dispatch sees you as unavailable. You won't get jobs until you're back.</span>
+            ${sv.note ? html`<br><span>${sv.note}</span>` : ''}
             <div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn primary" data-avail="available" data-busy=" Saving…" ${offline ? 'disabled' : ''}>${ic('checkCircle', 'sm')} I'm back on the road</button>
             <button class="btn" data-svc ${offline ? 'disabled' : ''}>${ic('edit', 'sm')} Update</button></div></div></div>` : ''}
         <div class="avail-bar">
@@ -156,7 +155,7 @@ export async function render(el, ctx) {
             <button data-avail="available" class="${availability?.availability !== 'on_break' ? 'on' : ''}" ${offline ? 'disabled' : ''}>${ic('checkCircle', 'sm')} Available</button>
             <button data-avail="on_break" class="${availability?.availability === 'on_break' ? 'on' : ''}" ${offline ? 'disabled' : ''}>${ic('coffee', 'sm')} On break</button>
             <button data-svc ${offline ? 'disabled' : ''}>${ic('wrench', 'sm')} Garage</button>
-          </div>` : shift.onShift ? html`<span class="muted" style="font-size:12.5px">Your status follows your jobs. Finish them to go on break.</span>`
+          </div>` : shift.onShift ? ''
           : html`<button class="btn sm" data-svc ${offline ? 'disabled' : ''}>${ic('wrench', 'sm')} Motorcycle in the garage?</button>`}
           ${availability?.shift?.overLimit ? html`<a class="badge s-failed" href="#/shifts">${ic('clock')}Past your shift — request overtime</a>` : ''}
         </div>
@@ -165,20 +164,18 @@ export async function render(el, ctx) {
           <div class="pill"><b>${active.filter((r) => r.status === 'assigned').length}</b><small>To collect</small></div>
           <div class="pill"><b>${active.filter((r) => r.status === 'collected').length}</b><small>In your bag</small></div>
           <div class="pill"><b>${todayDone}</b><small>Delivered today</small></div>
-          <button class="pill pill-open" data-t="open"><b>${open.length}</b><small>Open to accept</small></button>
+          <button class="pill pill-open" data-t="open"><b>${open.length}</b><small>Open</small></button>
         </div>
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-t="active" class="${tab === 'active' ? 'on' : ''}">My active jobs<span class="n">${active.length}</span></button>
-        <button role="tab" data-t="open" class="${tab === 'open' ? 'on' : ''}">Available to accept<span class="n ${open.length ? 'hot' : ''}">${open.length}</span></button>
+        <button role="tab" data-t="open" class="${tab === 'open' ? 'on' : ''}">Up for grabs<span class="n ${open.length ? 'hot' : ''}">${open.length}</span></button>
         <button role="tab" data-t="done" class="${tab === 'done' ? 'on' : ''}">Completed<span class="n">${done.length}</span></button>
       </div>
-      ${tab === 'open' ? html`<div class="alert ${shift.onShift ? 'info' : 'warn'}" style="margin-bottom:14px">${ic(shift.onShift ? 'hand2' : 'power', 'sm')}<span>${shift.onShift
-        ? html`Jobs shown match your designation${tags.length ? html` (${tagBadges(tags)})` : ' (general work)'}. Accept one to make it yours. Dispatch can still assign you other work.`
-        : 'Switch on shift to accept jobs.'}</span></div>` : ''}
+      ${tab === 'open' && !shift.onShift ? html`<div class="alert warn" style="margin-bottom:14px">${ic('power', 'sm')}<span>Clock in first.</span></div>` : ''}
       ${list.length ? html`<div class="grid g-2">${list.map(tab === 'open' ? openJob : job)}</div>`
-        : html`<div class="card">${tab === 'open' ? empty('hand2', 'No open jobs for you', 'Waiting jobs that match your designation appear here. Dispatch may also assign you work directly.')
-          : empty(tab === 'active' ? 'bike' : 'checkCircle', tab === 'active' ? 'No jobs right now' : 'Nothing completed yet', tab === 'active' ? 'Accept an open job, or wait for dispatch to assign you one.' : 'Delivered jobs will be listed here.')}</div>`}
+        : html`<div class="card">${tab === 'open' ? empty('hand2', 'None open')
+          : empty(tab === 'active' ? 'bike' : 'checkCircle', tab === 'active' ? 'Free for now' : 'Nothing finished')}</div>`}
       <p class="faint" id="gps-note" style="font-size:12px;margin-top:16px;display:flex;gap:6px;align-items:center"></p>`);
     trackerOff();
     trackerOff = onTracker((t) => {

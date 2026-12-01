@@ -12,7 +12,7 @@ export const DETAIL_FIELDS = [
   { k: 'landmark', label: 'Nearby landmark', ph: 'e.g. Opposite the main shopping centre' },
 ];
 const REQUIRED = new Set(DETAIL_FIELDS.map((f) => f.k));
-export const DETAILS_HINT = 'Required: all six fields. Write N/A where one doesn’t apply.';
+export const DETAILS_HINT = 'All required · N/A if none';
 const FLOORS = ['Ground floor', 'Mezzanine', '1st floor', '2nd floor', '3rd floor', '4th floor', '5th floor', '6th floor', '7th floor', '8th floor', '9th floor', '10th floor', 'Basement', 'Rooftop'];
 const GATES = ['Main gate', 'Main reception', 'Security desk', 'Back gate', 'Side entrance', 'Loading bay', 'Parking entrance'];
 

@@ -23,7 +23,7 @@ export const lastSeen = (rd) => (rd.lastSeenAt ? `seen ${timeAgo(rd.lastSeenAt)}
 export function overrideDialog({ conflicts, rider, request }) {
   return openModal({
     title: conflicts.every((c) => c.code.startsWith('rider_')) ? `${rider} is not free` : 'Priority rule conflict',
-    subtitle: `Assigning ${rider} to ${request.ref} needs an authorised override. Overrides are recorded in the request history.`,
+    subtitle: `${request.ref} · reason required`,
     iconName: 'alert', tone: 'warn',
     body: html`
       <div class="stack-sm">${conflicts.map((c) => html`<div class="alert warn">${ic('triangle', 'sm')}<span>${c.message}</span></div>`)}</div>
