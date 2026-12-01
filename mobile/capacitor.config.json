@@ -3,18 +3,19 @@
   "appName": "Rider Requests",
   "webDir": "www",
   "server": {
-    "url": "https://ride-request.lookmedia.co.ke",
+    "url": "https://riders.lookmedia.site",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
-      "ride-request.lookmedia.co.ke"
+      "riders.lookmedia.site"
     ]
   },
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "appendUserAgent": "RiderRequestsAndroid/2.0"
+    "appendUserAgent": "RiderRequestsAndroid/2.0",
+    "minWebViewVersion": 111
   },
   "plugins": {
     "LocalNotifications": {

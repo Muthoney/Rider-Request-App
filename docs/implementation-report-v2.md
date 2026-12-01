@@ -52,7 +52,7 @@ Use the APK for side-loading and internal testing.
 - Web app + API changes: `dist/`, `server/` (new `ops.mjs`, `notify.mjs`, `realtime.mjs`).
 - Database migrations: additive, automatic on start (`server/db.mjs`).
 - Android: `mobile/` project; `mobile/dist/rider-requests-2.0.0-debug.apk`, `rider-requests-2.0.0.apk`
-  (signed), `rider-requests-2.0.0.aab` (signed). All built for `https://ride-request.lookmedia.co.ke`.
+  (signed), `rider-requests-2.0.0.aab` (signed). All built for `https://riders.lookmedia.site`.
 - Release signing key: `~/.config/rider-requests/` (outside the repository). **Back it up.**
 - Tests: `tests/v2.test.mjs` (in `npm test`), `tests/e2e/` (browser + device harnesses).
 
@@ -63,7 +63,7 @@ Use the APK for side-loading and internal testing.
 3. Set Google Maps keys (Directions API on the browser key), Africa's Talking + `AT_CALLBACK_TOKEN`, and
    optionally `FCM_SERVICE_ACCOUNT` ([configuration](configuration.md)).
 4. Settings → Operations: dispatch phone, job limit (raise above 2 if riders carry batched runs), shift length.
-5. Make sure `https://ride-request.lookmedia.co.ke` is live (the release APK points there), then install the
+5. Make sure `https://riders.lookmedia.site` is live (the release APK points there), then install the
    APK on a few riders' phones and run a delivery end to end, including airplane mode.
 
 ## Outstanding limitations

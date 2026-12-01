@@ -6,8 +6,9 @@ cd "$(dirname "$0")/../.."
 [ -f deploy/vps/target.env ] && . deploy/vps/target.env
 : "${DEPLOY_HOST:?Set DEPLOY_HOST in deploy/vps/target.env}"
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/lookmedia_vps}
+APP_DIR=${APP_DIR:-/opt/rider-requests}
 DEST=${1:-$HOME/Backups/rider-requests}
 mkdir -p "$DEST" && chmod 700 "$DEST"
 rsync -av -e "ssh -i ${SSH_KEY/#\~/$HOME} -o IdentitiesOnly=yes" --include='rider-requests-*.sqlite' --exclude='*' \
-  "$DEPLOY_HOST:/opt/rider-requests/backups/" "$DEST/"
+  "$DEPLOY_HOST:$APP_DIR/backups/" "$DEST/"
 echo "Backups are in $DEST"

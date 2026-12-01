@@ -1,0 +1,39 @@
+# App-only stack for a VPS that already runs a Caddy reverse proxy (the shared Look Media server, where
+# Caddy belongs to the available-sites stack). Selected with STACK=shared in deploy/vps/target.env.
+# Lives at $APP_DIR/compose.yml on the server; deploy.sh copies it there.
+# Caddy reaches this container as rider-requests-v2:3000 on the available-sites_default network; the route
+# is in /opt/availablesites/deploy/Caddyfile (see README, "Shared server").
+name: rider-requests-v2
+
+services:
+  app:
+    image: rider-requests:${APP_TAG:?APP_TAG is set by deploy.sh}
+    container_name: rider-requests-v2
+    restart: unless-stopped
+    env_file: app.env
+    environment:
+      APP_ORIGIN: https://${DOMAIN:?DOMAIN must be set in .env}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "1"
+    volumes:
+      - data:/data
+      - ./backups:/backups
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    networks:
+      edge:
+        aliases: [rider-requests-v2]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+volumes:
+  data:
+    name: rider-requests-v2-data   # the SQLite database: never delete this volume
+
+networks:
+  edge:
+    external: true
+    name: available-sites_default

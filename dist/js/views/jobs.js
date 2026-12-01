@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import {
   html, ic, statusBadge, categoryBadge, urgentBadge, fmtDateTime, fmtTime, HANDLING, telHref, mapsHref, empty, greeting, firstName, busy,
-  scheduleBadge, timeAgo, routeMini, tagBadges, toast,
+  scheduleBadge, timeAgo, routeMini, tagBadges, toast, openModal, toLocalInput, fromLocalInput,
 } from '../ui.js';
 import { recordCollection, recordHandover, pickupsOf, nextPickup, applyPending, ackChange } from './request-detail.js';
 import { setShift, acceptJob } from './actions.js';
@@ -14,8 +14,34 @@ export const AVAIL = {
   assigned: { label: 'Assigned', icon: 'bike', tone: 's-assigned', hint: 'Heading to a pickup' },
   on_delivery: { label: 'On delivery', icon: 'package', tone: 's-collected', hint: 'Carrying items' },
   on_break: { label: 'On break', icon: 'coffee', tone: 's-pending', hint: 'Not taking jobs' },
+  in_service: { label: 'In garage', icon: 'wrench', tone: 's-failed', hint: 'Motorcycle unavailable · not taking jobs' },
   offline: { label: 'Offline', icon: 'power', tone: 'b-outline', hint: 'Clocked out' },
 };
+
+/** Asks why the motorcycle is off the road and when it should be back. Resolves to the request body or null. */
+function serviceDialog(current) {
+  const reason = current?.reason || 'garage';
+  return openModal({
+    title: current ? 'Update garage status' : 'Motorcycle in the garage?', iconName: 'wrench',
+    subtitle: '',
+    body: html`
+      <div class="field"><span class="label">What's happening</span>
+        <div class="seg svc-reasons" role="radiogroup" aria-label="Reason">
+          ${[['garage', 'Repair / garage'], ['service', 'Routine service'], ['other', 'Other']].map(([k, l]) => html`<label><input type="radio" name="reason" value="${k}" ${reason === k ? 'checked' : ''}>${l}</label>`)}
+        </div></div>
+      <div class="field"><label for="sv-until">Expected back <span class="muted">(optional)</span></label>
+        <input class="input" type="datetime-local" id="sv-until" name="until" value="${toLocalInput(current?.until)}" min="${toLocalInput(new Date().toISOString())}"></div>
+      <div class="field"><label for="sv-note">Note for dispatch <span class="muted">(optional)</span></label>
+        <input class="input" id="sv-note" name="note" maxlength="200" value="${current?.note || ''}" placeholder="e.g. Puncture, at the garage on Kirinyaga Road"></div>`,
+    actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('wrench', 'sm')} ${current ? 'Save' : 'Mark unavailable'}</button>`,
+    onMount: ({ form, close }) => form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const until = fromLocalInput(form.until.value);
+      if (until && new Date(until) <= new Date()) { toast('The expected return time must be in the future.', 'warn'); return; }
+      close({ status: 'in_service', reason: form.reason.value, until, note: form.note.value.trim() || null });
+    }),
+  });
+}
 
 export async function render(el, ctx) {
   let tab = ctx.query.get('tab') || 'active';
@@ -107,6 +133,7 @@ export async function render(el, ctx) {
     </section>`;
 
   const paint = () => {
+    const sv = availability?.availability === 'in_service' ? availability.service : null;
     const active = requests.filter((r) => ['assigned', 'collected'].includes(r.status));
     const done = requests.filter((r) => r.status === 'delivered');
     const activeRun = runs.find((r) => r.status === 'active');
@@ -116,14 +143,20 @@ export async function render(el, ctx) {
     el.innerHTML = String(html`
       <div class="hello">
         <h1>${greeting()}, ${firstName(ctx.user.name)} 👋</h1>
-        <p>${shift.onShift ? `Clocked in since ${fmtTime(shift.onShiftSince)}.` : "You're clocked out. Clock in to start receiving jobs and sharing your location."}${activeRun ? ` Active run: ${activeRun.name}.` : ''}</p>
-        ${offline ? html`<div class="alert warn" style="margin:10px 0">${ic('wifiOff', 'sm')}<span><b>Offline.</b> Showing jobs saved ${timeAgo(new Date(offline).toISOString())}. Record collections and drop-offs as normal; they sync when you're back online.</span></div>` : ''}
+        <p>${shift.onShift ? `Since ${fmtTime(shift.onShiftSince)}` : 'Off duty'}${activeRun ? ` · Run: ${activeRun.name}` : ''}</p>
+        ${offline ? html`<div class="alert warn" style="margin:10px 0">${ic('wifiOff', 'sm')}<span><b>Offline</b> · saved ${timeAgo(new Date(offline).toISOString())}</span></div>` : ''}
+        ${sv ? html`<div class="alert err svc-banner" role="status">${ic('wrench')}<div class="grow"><b>${sv.label}</b> since ${fmtDateTime(sv.since)}${sv.until ? html` · expected back <b>${fmtDateTime(sv.until)}</b>` : ''}
+            ${sv.note ? html`<br><span>${sv.note}</span>` : ''}
+            <div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn primary" data-avail="available" data-busy=" Saving…" ${offline ? 'disabled' : ''}>${ic('checkCircle', 'sm')} I'm back on the road</button>
+            <button class="btn" data-svc ${offline ? 'disabled' : ''}>${ic('edit', 'sm')} Update</button></div></div></div>` : ''}
         <div class="avail-bar">
           ${(() => { const a = AVAIL[availability?.availability || (shift.onShift ? 'available' : 'offline')]; return html`<span class="badge dot ${a.tone} avail-now" title="${a.hint}">${a.label}</span>`; })()}
-          ${shift.onShift && ['available', 'on_break'].includes(availability?.availability || 'available') ? html`<div class="seg avail-seg" role="group" aria-label="Your status">
+          ${sv ? '' : shift.onShift && ['available', 'on_break'].includes(availability?.availability || 'available') ? html`<div class="seg avail-seg" role="group" aria-label="Your status">
             <button data-avail="available" class="${availability?.availability !== 'on_break' ? 'on' : ''}" ${offline ? 'disabled' : ''}>${ic('checkCircle', 'sm')} Available</button>
             <button data-avail="on_break" class="${availability?.availability === 'on_break' ? 'on' : ''}" ${offline ? 'disabled' : ''}>${ic('coffee', 'sm')} On break</button>
-          </div>` : shift.onShift ? html`<span class="muted" style="font-size:12.5px">Your status follows your jobs. Finish them to go on break.</span>` : ''}
+            <button data-svc ${offline ? 'disabled' : ''}>${ic('wrench', 'sm')} Garage</button>
+          </div>` : shift.onShift ? ''
+          : html`<button class="btn sm" data-svc ${offline ? 'disabled' : ''}>${ic('wrench', 'sm')} Motorcycle in the garage?</button>`}
           ${availability?.shift?.overLimit ? html`<a class="badge s-failed" href="#/shifts">${ic('clock')}Past your shift — request overtime</a>` : ''}
         </div>
         <div class="row wrap">
@@ -131,20 +164,18 @@ export async function render(el, ctx) {
           <div class="pill"><b>${active.filter((r) => r.status === 'assigned').length}</b><small>To collect</small></div>
           <div class="pill"><b>${active.filter((r) => r.status === 'collected').length}</b><small>In your bag</small></div>
           <div class="pill"><b>${todayDone}</b><small>Delivered today</small></div>
-          <button class="pill pill-open" data-t="open"><b>${open.length}</b><small>Open to accept</small></button>
+          <button class="pill pill-open" data-t="open"><b>${open.length}</b><small>Open</small></button>
         </div>
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-t="active" class="${tab === 'active' ? 'on' : ''}">My active jobs<span class="n">${active.length}</span></button>
-        <button role="tab" data-t="open" class="${tab === 'open' ? 'on' : ''}">Available to accept<span class="n ${open.length ? 'hot' : ''}">${open.length}</span></button>
+        <button role="tab" data-t="open" class="${tab === 'open' ? 'on' : ''}">Up for grabs<span class="n ${open.length ? 'hot' : ''}">${open.length}</span></button>
         <button role="tab" data-t="done" class="${tab === 'done' ? 'on' : ''}">Completed<span class="n">${done.length}</span></button>
       </div>
-      ${tab === 'open' ? html`<div class="alert ${shift.onShift ? 'info' : 'warn'}" style="margin-bottom:14px">${ic(shift.onShift ? 'hand2' : 'power', 'sm')}<span>${shift.onShift
-        ? html`Jobs shown match your designation${tags.length ? html` (${tagBadges(tags)})` : ' (general work)'}. Accept one to make it yours. Dispatch can still assign you other work.`
-        : 'Switch on shift to accept jobs.'}</span></div>` : ''}
+      ${tab === 'open' && !shift.onShift ? html`<div class="alert warn" style="margin-bottom:14px">${ic('power', 'sm')}<span>Clock in first.</span></div>` : ''}
       ${list.length ? html`<div class="grid g-2">${list.map(tab === 'open' ? openJob : job)}</div>`
-        : html`<div class="card">${tab === 'open' ? empty('hand2', 'No open jobs for you', 'Waiting jobs that match your designation appear here. Dispatch may also assign you work directly.')
-          : empty(tab === 'active' ? 'bike' : 'checkCircle', tab === 'active' ? 'No jobs right now' : 'Nothing completed yet', tab === 'active' ? 'Accept an open job, or wait for dispatch to assign you one.' : 'Delivered jobs will be listed here.')}</div>`}
+        : html`<div class="card">${tab === 'open' ? empty('hand2', 'None open')
+          : empty(tab === 'active' ? 'bike' : 'checkCircle', tab === 'active' ? 'Free for now' : 'Nothing finished')}</div>`}
       <p class="faint" id="gps-note" style="font-size:12px;margin-top:16px;display:flex;gap:6px;align-items:center"></p>`);
     trackerOff();
     trackerOff = onTracker((t) => {
@@ -157,14 +188,26 @@ export async function render(el, ctx) {
     }));
     el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.t; paint(); }));
     el.querySelectorAll('[data-avail]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-      if (availability?.availability === b.dataset.avail || (b.dataset.avail === 'available' && availability?.availability !== 'on_break')) return;
+      if (availability?.availability === b.dataset.avail || (b.dataset.avail === 'available' && !['on_break', 'in_service'].includes(availability?.availability))) return;
       try {
+        const wasService = availability?.availability === 'in_service';
         const res = await api.post(`/api/riders/${ctx.user.id}/availability`, { status: b.dataset.avail });
         availability = { ...availability, ...res.rider };
-        toast(b.dataset.avail === 'on_break' ? 'You are on break. Dispatch can see it.' : 'You are available for jobs.');
+        toast(b.dataset.avail === 'on_break' ? 'You are on break. Dispatch can see it.'
+          : wasService ? (shift.onShift ? "Welcome back. You're available for jobs." : "Marked back on the road. Clock in when you're ready.") : 'You are available for jobs.');
         paint();
       } catch (err) { toast(err.message, 'warn'); }
     })));
+    el.querySelectorAll('[data-svc]').forEach((b) => b.addEventListener('click', async () => {
+      const body = await serviceDialog(sv);
+      if (!body) return;
+      try {
+        const res = await api.post(`/api/riders/${ctx.user.id}/availability`, body);
+        availability = { ...availability, ...res.rider };
+        toast(sv ? 'Garage status updated.' : 'Marked unavailable. Dispatch can see why.');
+        paint();
+      } catch (err) { toast(err.message, 'warn'); }
+    }));
     el.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
       const [rid, cid] = b.dataset.ack.split(':').map(Number);
       const r = requests.find((x) => x.id === rid);

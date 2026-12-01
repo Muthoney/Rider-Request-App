@@ -7,11 +7,11 @@ import {
 } from './rules.mjs';
 import { parseWhatsApp } from '../dist/js/whatsapp.js';
 import { isInKenya, lookupPlace, searchPlaces, KENYA_BOUNDS } from '../dist/js/kenya.js';
-import { FUEL_DEFAULTS, quote, routeKm, estimateMinutes, trackKm, energyFor } from '../dist/js/fuel.js';
+import { FUEL_DEFAULTS, quote, routeKm, estimateMinutes, trackKm, energyFor, MINUTES_PER_STOP } from '../dist/js/fuel.js';
 import { noIntegrations, e164 } from './integrations.mjs';
 import { createHub } from './realtime.mjs';
 import { createNotifier, TEMPLATES } from './notify.mjs';
-import { registerOps, DETAIL_KEYS } from './ops.mjs';
+import { registerOps, DETAIL_KEYS, REQUIRED_DETAILS } from './ops.mjs';
 
 const SESSION_TTL_MS = 12 * 3600e3;
 export const TEMP_TTL_MS = 72 * 3600e3;
@@ -119,15 +119,18 @@ const nairobiTime = (iso) => new Date(iso).toLocaleString('en-KE', {
 });
 /**
  * Structured location details for a stop (building, number, floor, unit, gate, landmark, directions).
- * Returns a compact object, or null when nothing was given.
+ * Returns a compact object, or null when nothing was given. With `required`, every REQUIRED_DETAILS key must be filled.
  */
-function readDetails(v, label) {
-  if (v === undefined || v === null || v === '') return null;
-  if (typeof v !== 'object' || Array.isArray(v)) throw bad(`${label}: location details must be an object.`);
+function readDetails(v, label, { required = false } = {}) {
+  if (v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Array.isArray(v))) throw bad(`${label}: location details must be an object.`);
   const out = {};
   for (const k of DETAIL_KEYS) {
-    const s = str(v[k], { max: k === 'directions' ? 300 : 80, label: `${label} ${k}` });
+    const s = str(v?.[k], { max: k === 'directions' ? 300 : 80, label: `${label} ${k}` });
     if (s) out[k] = s;
+  }
+  if (required) {
+    const missing = Object.keys(REQUIRED_DETAILS).filter((k) => !out[k]);
+    if (missing.length) throw bad(`${label}: fill in the building details (${missing.map((k) => REQUIRED_DETAILS[k]).join(', ')}). Write N/A where one doesn't apply.`);
   }
   return Object.keys(out).length ? out : null;
 }
@@ -406,15 +409,53 @@ export function createApp({
   const riderTrack = (riderId, from, to) => st(`SELECT lat, lng, accuracy, recorded_at AS recordedAt FROM location_points
     WHERE rider_id = ? AND recorded_at >= ? AND recorded_at <= ? ORDER BY recorded_at LIMIT 5000`).all(riderId, from, to);
 
-  /** Quote estimate and (once delivered) actual trip cost. Uses the assigned rider's vehicle, else the default. */
-  function requestFuel(row, drops, settings = fuelSettings(row.company_id)) {
+  // ---------- Google road distances ----------
+  // Cached in memory by stop coordinates (5 decimals ≈ 1 m), with one call in flight per route.
+  // Failed lookups are not retried for 10 minutes, so a bad key or quota can't cause a burst of calls.
+  const roadCache = new Map(), roadInflight = new Map(), roadFailed = new Map();
+  const roadKey = (pts) => pts.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+  function roadRoute(pts) {
+    const key = roadKey(pts);
+    if (roadCache.has(key)) return Promise.resolve(roadCache.get(key));
+    if (now() - (roadFailed.get(key) || 0) < 10 * 60e3) return Promise.reject(new Error('Google routes failed recently for these stops'));
+    if (!roadInflight.has(key)) {
+      roadInflight.set(key, integrations.routes.compute(pts)
+        .then((r) => { roadCache.set(key, r); if (roadCache.size > 500) roadCache.delete(roadCache.keys().next().value); return r; })
+        .catch((err) => { roadFailed.set(key, now()); if (roadFailed.size > 500) roadFailed.delete(roadFailed.keys().next().value); throw err; })
+        .finally(() => roadInflight.delete(key)));
+    }
+    return roadInflight.get(key);
+  }
+  /** Looks up the road distance for a request's stops in the background and stores it; viewers get a live refresh. */
+  function refreshRoute(row, placed, key) {
+    background(roadRoute(placed).then((r) => {
+      const res = st('UPDATE requests SET route_key = ?, route_km = ?, route_minutes = ? WHERE id = ? AND (route_key IS NULL OR route_key != ?)')
+        .run(key, r.km, r.minutes, row.id, key);
+      if (res.changes) hub.publish(row.company_id, 'change', { requestId: row.id, route: true });
+    }));
+  }
+
+  /**
+   * Quote estimate and (once delivered) actual trip cost. Uses the assigned rider's vehicle, else the default.
+   * Distance is the Google road distance when it is known for the current stops; otherwise straight lines × road
+   * factor, and (with `fetchRoute`) the road distance is looked up in the background for next time.
+   */
+  function requestFuel(row, drops, settings = fuelSettings(row.company_id), { fetchRoute = false } = {}) {
     const stops = placedStops(row, drops);
     const placed = stops.filter(Boolean);
-    const km = routeKm(placed, settings.roadFactor);
+    let km = routeKm(placed, settings.roadFactor);
+    let minutes = estimateMinutes(km, stops.length);
+    let source = 'estimate';
+    if (placed.length >= 2) {
+      const key = roadKey(placed);
+      if (row.route_key === key && row.route_km != null) {
+        km = row.route_km; minutes = row.route_minutes + stops.length * MINUTES_PER_STOP; source = 'google';
+      } else if (fetchRoute && integrations.routes.configured) refreshRoute(row, placed, key);
+    }
     const vehicle = vehicleOf(row.rider_id) || settings.defaultVehicle;
     const estimate = {
-      ...quote({ km, minutes: estimateMinutes(km, stops.length), vehicle }, settings),
-      source: 'estimate', placedStops: placed.length, totalStops: stops.length, exactStops: placed.filter((p) => p.exact).length,
+      ...quote({ km, minutes, vehicle }, settings),
+      source, placedStops: placed.length, totalStops: stops.length, exactStops: placed.filter((p) => p.exact).length,
     };
     let actual = null;
     if (row.status === 'delivered' && row.assigned_at && row.delivered_at && row.rider_id) {
@@ -445,7 +486,7 @@ export function createApp({
       contactName: str(p.contactName, { max: 120, label: 'Pickup contact' }),
       contactPhone: str(p.contactPhone, { max: 40, label: 'Pickup phone' }),
       ...kenyaPin(num(p.lat, -90, 90, 'Pickup latitude'), num(p.lng, -180, 180, 'Pickup longitude'), 'The pickup pin'),
-      details: readDetails(p.details, 'Pickup'),
+      details: readDetails(p.details, 'Pickup', { required: true }),
     };
     const extras = body.extraPickups ?? [];
     if (!Array.isArray(extras)) throw bad('Extra pickups must be a list.');
@@ -455,7 +496,7 @@ export function createApp({
       contactName: str(x?.contactName, { max: 120, label: `Pickup ${i + 2} contact` }),
       contactPhone: str(x?.contactPhone, { max: 40, label: `Pickup ${i + 2} phone` }),
       ...kenyaPin(num(x?.lat, -90, 90, `Pickup ${i + 2} latitude`), num(x?.lng, -180, 180, `Pickup ${i + 2} longitude`), `The pickup ${i + 2} pin`),
-      details: readDetails(x?.details, `Pickup ${i + 2}`),
+      details: readDetails(x?.details, `Pickup ${i + 2}`, { required: true }),
     }));
     if (!Array.isArray(body.dropoffs) || body.dropoffs.length < 1) throw bad('Add at least one drop-off.');
     if (body.dropoffs.length > 12) throw bad('A request can have at most 12 drop-offs.');
@@ -465,7 +506,7 @@ export function createApp({
       contactPhone: str(d?.contactPhone, { max: 40, label: `Drop-off ${i + 1} phone` }),
       ...kenyaPin(num(d?.lat, -90, 90, `Drop-off ${i + 1} latitude`), num(d?.lng, -180, 180, `Drop-off ${i + 1} longitude`), `The drop-off ${i + 1} pin`),
       instructions: str(d?.instructions, { max: 500, label: `Drop-off ${i + 1} instructions` }),
-      details: readDetails(d?.details, `Drop-off ${i + 1}`),
+      details: readDetails(d?.details, `Drop-off ${i + 1}`, { required: true }),
     }));
     const handling = Array.isArray(body.handling) ? [...new Set(body.handling)] : [];
     if (handling.some((h) => !HANDLING.includes(h))) throw bad('Unknown handling instruction.');
@@ -802,6 +843,10 @@ export function createApp({
         { pickups: p.extraPickups.length + 1, dropoffs: p.dropoffs.length, source: p.source, scheduled: !!p.scheduledAt });
       return id;
     });
+    // Look up the road distance now, so the quote is ready when anyone opens the request.
+    if (integrations.routes.configured) {
+      requestFuel(st('SELECT * FROM requests WHERE id = ?').get(id), st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id), undefined, { fetchRoute: true });
+    }
     return { request: getVisibleRequest(user, id) };
   });
 
@@ -826,7 +871,7 @@ export function createApp({
     let fuel = null;
     if (user.role !== 'rider') {
       const row = st('SELECT * FROM requests WHERE id = ?').get(id);
-      fuel = requestFuel(row, st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id));
+      fuel = requestFuel(row, st('SELECT * FROM dropoffs WHERE request_id = ? ORDER BY seq').all(id), undefined, { fetchRoute: true });
     }
     return { request, records, activity, overrides, notifications, fuel, ...ops.detailExtras(user, request) };
   });
@@ -914,8 +959,12 @@ export function createApp({
           { conflicts: conflicts.map((c) => c.code) });
       }
       logActivity(user, id, 'assigned', `${user.name} assigned ${rider.name}${row.rider_name ? ` (was ${row.rider_name})` : ''}`);
-      // An authorised override puts a rider on break back to work.
+      // An authorised override puts a rider on break (or marked as in the garage) back to work.
       if (rider.break_since) st('UPDATE users SET break_since = NULL WHERE id = ?').run(rider.id);
+      if (rider.service_since) {
+        st('UPDATE users SET service_since = NULL, service_reason = NULL, service_note = NULL, service_until = NULL WHERE id = ?').run(rider.id);
+        logActivity(user, null, 'service_end', `${user.name} put ${rider.name} back on the road by assigning ${refOf(id)}`);
+      }
     });
     background(notifyRider(id));
     ops.events.assigned(id, rider);
@@ -1076,7 +1125,7 @@ export function createApp({
     const conflicts = assignmentConflicts(row, { ...me, tags: parseJson(me.tags, []) }, waitingReserved(user.company_id, id));
     if (conflicts.length) throw new HttpError(403, 'not_eligible', `${conflicts[0].message} Ask dispatch to assign it.`, { conflicts });
     const busy = ops.busyConflicts(me, id);
-    if (busy.length) throw new HttpError(409, busy[0].code === 'rider_on_break' ? 'on_break' : 'busy', busy[0].selfMessage, { conflicts: busy });
+    if (busy.length) throw new HttpError(409, ({ rider_on_break: 'on_break', rider_in_service: 'in_service' })[busy[0].code] || 'busy', busy[0].selfMessage, { conflicts: busy });
     tx(db, () => {
       const res = st(`UPDATE requests SET rider_id = ?, run_id = NULL, status = 'assigned', assigned_at = ?, version = version + 1, updated_at = ?
         WHERE id = ? AND version = ? AND status = 'pending' AND rider_id IS NULL`).run(user.id, iso(), iso(), id, version);
@@ -1359,7 +1408,7 @@ export function createApp({
       source = 'estimate';
       if (integrations.routes.configured) {
         try {
-          const r = await integrations.routes.compute(stops);
+          const r = await roadRoute(stops);
           km = r.km; if (minutes == null) minutes = r.minutes + stops.length * 5;
           source = 'google';
         } catch (err) { log('error', err); }

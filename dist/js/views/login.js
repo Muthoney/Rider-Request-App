@@ -17,7 +17,6 @@ export function authArt() {
     </a>
     <div class="copy">
       <h1>Every pickup, rider and handover in one place.</h1>
-      <p>Requesters book deliveries, dispatchers assign the right rider, and riders record each collection and handover as it happens.</p>
       <div class="feats">
         <div><span class="ic">${ic('board')}</span>Drag-and-drop dispatch with priority rules</div>
         <div><span class="ic">${ic('message')}</span>Import WhatsApp messages and map pins</div>
@@ -36,7 +35,6 @@ export function renderLogin(app, { onSignedIn, onForgot }) {
       <form class="auth-card" novalidate>
         <div class="head">
           <h1>Sign in</h1>
-          <p>Use the email and password your administrator gave you.</p>
         </div>
         <div class="alert err" id="err" hidden role="alert"></div>
         <div class="field">
@@ -51,7 +49,7 @@ export function renderLogin(app, { onSignedIn, onForgot }) {
           </div>
         </div>
         <button class="btn primary lg block" type="submit" data-busy=" Signing in…">Sign in ${ic('chevronRight', 'sm')}</button>
-        <p class="muted" style="font-size:13px;text-align:center">Can't get a reset link? An administrator can issue a temporary password from <b>Manage accounts</b>.</p>
+        
       </form>
     </section>
   </div>`);
@@ -98,7 +96,7 @@ export function renderForgot(app, { onBack }) {
         <div class="head">
           <span class="badge s-assigned" style="margin-bottom:12px">${ic('key')} Password recovery</span>
           <h1>Forgot your password?</h1>
-          <p>Enter your work email. We'll email you a link to set a new password. If email can't reach you, the link goes to the mobile number on your account by WhatsApp or SMS.</p>
+          <p>We'll send a reset link.</p>
         </div>
         <div class="alert err" id="err" hidden role="alert"></div>
         <div class="alert ok" id="ok" hidden role="status"></div>
@@ -144,12 +142,12 @@ export function renderReset(app, { token, onDone, onForgot }) {
         <div class="head">
           <span class="badge s-assigned" style="margin-bottom:12px">${ic('key')} Password recovery</span>
           <h1>Choose a new password</h1>
-          <p>Use at least 12 characters. You'll be signed out of every other device.</p>
+          <p>At least 12 characters.</p>
         </div>
         <div class="alert err" id="err" hidden role="alert"></div>
         ${token ? html`${passwordFields('r-')}
         <button class="btn primary lg block" type="submit" data-busy=" Saving…">${ic('lock', 'sm')} Save new password</button>`
-    : html`<div class="alert warn">${ic('alert', 'sm')}<span>This link is incomplete. Open the full link from your message, or ask for a new one.</span></div>`}
+    : html`<div class="alert warn">${ic('alert', 'sm')}<span>Link incomplete. Request a fresh one.</span></div>`}
         <button class="btn ghost block" type="button" id="again">${ic('refresh', 'sm')} Send me a new link</button>
       </form>
     </section>
@@ -182,7 +180,7 @@ export function renderReset(app, { token, onDone, onForgot }) {
         await api.post('/api/auth/reset', { token, password: form.next.value });
         app.querySelector('.auth-card').innerHTML = String(html`
           <div class="head"><span class="badge s-delivered" style="margin-bottom:12px">${ic('checkCircle')} Done</span>
-            <h1>Password updated</h1><p>Sign in with your new password.</p></div>
+            <h1>Password updated</h1></div>
           <button class="btn primary lg block" type="button" id="signin">Sign in ${ic('chevronRight', 'sm')}</button>`);
         app.querySelector('#signin').addEventListener('click', onDone);
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }

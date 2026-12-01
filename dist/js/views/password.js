@@ -70,7 +70,7 @@ export function renderPasswordChange(app, { user, onDone, onLogout }) {
         <div class="head">
           <span class="badge s-pending" style="margin-bottom:12px">${ic('key')} One more step</span>
           <h1>Hi ${firstName(user.name)}, set your password</h1>
-          <p>You signed in with a temporary password${exp ? html`, which expires <b>${exp.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}. Choose a new one to continue.</p>
+          <p>Temporary password${exp ? html` · expires <b>${exp.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}</p>
         </div>
         <div class="alert err" id="err" hidden role="alert"></div>
         ${passwordFields()}

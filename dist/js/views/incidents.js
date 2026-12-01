@@ -54,14 +54,13 @@ export async function render(el, ctx) {
     const shown = ctx.params.id ? list.filter((x) => x.id === +ctx.params.id).concat(list.filter((x) => x.id !== +ctx.params.id)) : list;
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>${rider ? 'My incident reports' : 'Incidents'}</h1>
-          <p>${rider ? 'Emergencies you reported. Use the red SOS button any time — it works without signal and sends when you reconnect.' : 'Emergencies reported by riders, newest first. Accidents, medical and security reports are also texted to dispatch.'}</p></div>
+        <div><h1>${rider ? 'My incident reports' : 'Incidents'}</h1></div>
         <div class="row wrap">${!rider && !writer ? readOnlyChip() : ''}
           ${rider ? html`<button class="btn danger solid" id="new-inc">${ic('sos', 'sm')} Report an emergency</button>` : ''}</div>
       </div>
       ${!rider ? html`<div class="seg" role="group" aria-label="Filter" style="margin-bottom:14px">${[['open', 'Open'], ['acknowledged', 'Acknowledged'], ['resolved', 'Resolved'], ['all', 'All']].map(([k, l]) => html`<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`)}</div>` : ''}
-      ${queued.length ? html`<div class="alert warn" style="margin-bottom:14px">${ic('cloud', 'sm')}<span>${queued.length} report${queued.length > 1 ? 's are' : ' is'} saved on this phone and will send when you're back online.</span></div>` : ''}
-      ${shown.length ? html`<div class="grid g-2">${shown.map(card)}</div>` : html`<div class="card">${empty('checkCircle', filter === 'open' ? 'No open incidents' : 'No incidents', rider ? 'Stay safe out there.' : 'Reports from riders appear here immediately.')}</div>`}`);
+      ${queued.length ? html`<div class="alert warn" style="margin-bottom:14px">${ic('cloud', 'sm')}<span>${queued.length} unsent · sends when online</span></div>` : ''}
+      ${shown.length ? html`<div class="grid g-2">${shown.map(card)}</div>` : html`<div class="card">${empty('checkCircle', filter === 'open' ? 'All clear' : 'No incidents')}</div>`}`);
     wire();
     if (ctx.params.id) el.querySelector(`#inc-${ctx.params.id}`)?.scrollIntoView({ block: 'start' });
   };
@@ -83,7 +82,7 @@ export async function render(el, ctx) {
     })));
     el.querySelectorAll('[data-resolve]').forEach((b) => b.addEventListener('click', async () => {
       const res = await openModal({
-        title: 'Resolve incident', subtitle: 'Record what was done. This stays in the incident history.', iconName: 'checkCircle',
+        title: 'Resolve incident', subtitle: '', iconName: 'checkCircle',
         body: html`<div class="field"><label for="res-t">Resolution</label><textarea class="input" id="res-t" name="resolution" rows="3" maxlength="1000" required autofocus placeholder="e.g. Rider treated at clinic; bike towed to garage; parcel handed to Brian to finish the delivery."></textarea></div>`,
         actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('check', 'sm')} Resolve</button>`,
         onMount: ({ form, close }) => form.addEventListener('submit', (e) => { e.preventDefault(); if (form.resolution.value.trim().length >= 3) close(form.resolution.value.trim()); }),

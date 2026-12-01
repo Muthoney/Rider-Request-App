@@ -1,7 +1,7 @@
 // Hosted entry point. Only the sign-in and password screens load up front; operational
 // views are imported after authentication and any required password replacement.
 import { api, setCsrf, onAuthLost } from './api.js';
-import { html, ic, avatar, ROLE_LABEL, toast, canRequest, readOnlyChip, openModal, timeAgo } from './ui.js';
+import { html, ic, avatar, ROLE_LABEL, toast, readOnlyChip, openModal, timeAgo } from './ui.js';
 import { idb, setCacheOwner, onSync, flush, pendingActions, discard, retry, syncStatus } from './offline.js';
 import { startRealtime, stopRealtime, onUnread, markSeen, liveRefresh } from './realtime.js';
 import { isNative, registerPush, askNotificationPermission, onResume, updateTrackerSession } from './native.js';
@@ -60,8 +60,8 @@ const NAV = [
   { href: '#/jobs', label: 'My jobs', icon: 'bike', roles: ['rider'], section: 'Overview', match: ['/', '/jobs'] },
   { href: '#/requests', label: 'Requests', icon: 'list', roles: STAFF, section: 'Overview' },
   { href: '#/requests', label: 'My requests', icon: 'list', roles: ['requester'], section: 'Overview' },
-  { href: '#/requests/new', label: 'New request', icon: 'plus', roles: CREATORS, section: 'Overview' },
-  { href: '#/requests/new?schedule=1', label: 'Schedule delivery', icon: 'calendarPlus', roles: CREATORS, section: 'Overview', match: ['/requests/new?schedule'] },
+  { href: '#/requests/new', label: 'New request', icon: 'plus', roles: ['requester'], section: 'Overview' },
+  { href: '#/requests/new?schedule=1', label: 'Schedule delivery', icon: 'calendarPlus', roles: ['requester'], section: 'Overview', match: ['/requests/new?schedule'] },
   { href: '#/dispatch', label: 'Dispatch board', icon: 'board', roles: STAFF, section: 'Operations', badge: 'waiting' },
   { href: '#/runs', label: 'Runs', icon: 'route', roles: [...STAFF, 'rider'], section: 'Operations' },
   { href: '#/live', label: 'Live map', icon: 'gps', roles: STAFF, section: 'Operations' },
@@ -132,7 +132,7 @@ function shellHtml(user) {
         <button class="icon-btn bell" data-action="inbox" title="Notifications" aria-label="Notifications">${ic('bell')}<span class="count" id="bell-count" hidden></span></button>
         <button class="icon-btn" data-action="theme" title="Toggle theme" aria-label="Toggle theme">${ic(isDark() ? 'sun' : 'moon')}</button>
         ${user.role === 'manager' ? readOnlyChip() : ''}
-        ${canRequest(user) ? html`
+        ${user.role === 'requester' ? html`
           <a class="btn sm top-schedule" href="#/requests/new?schedule=1" title="Schedule a delivery for later">${ic('calendarPlus', 'sm')}<span>Schedule</span></a>
           <a class="btn primary sm" href="#/requests/new">${ic('plus', 'sm')}<span>New request</span></a>` : ''}
       </header>
@@ -355,10 +355,13 @@ async function boot() {
   startRealtime();
   badgeLive?.(); badgeLive = liveRefresh(refreshBadges, ['change', 'incident'], 1500);
   flush();
-  if (isNative()) { askNotificationPermission(); registerPush(api); }
+  if (isNative()) { askNotificationPermission(); registerPush(api); import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {}); }
   render();
 }
-onResume(() => { if (state.user) { flush(); refreshBadges(); } });
+onResume(() => {
+  if (state.user) { flush(); refreshBadges(); }
+  if (isNative()) import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {});
+});
 
 let badgeLive = null;
 // ---------- rider live location ----------

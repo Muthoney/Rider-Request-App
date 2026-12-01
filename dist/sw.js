@@ -1,12 +1,12 @@
 // Service worker: keeps the app shell available offline.
 // Network first (so a connected phone always runs the latest code), cache as the fallback.
 // API calls are never cached here; the app keeps its own offline copy of data (js/offline.js).
-const CACHE = 'rr-shell-v3';
+const CACHE = 'rr-shell-v8';
 // On a dead connection some phones take 10+ s to fail a request; fall back to the cache well before that.
 const NETWORK_TIMEOUT_MS = 2500;
 const PRECACHE = [
   '/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/css/app.css',
-  '/js/api.js', '/js/capture.js', '/js/config.js', '/js/fuel.js', '/js/gmaps.js', '/js/hosted.js', '/js/icons.js', '/js/incident.js',
+  '/js/api.js', '/js/app-update.js', '/js/capture.js', '/js/config.js', '/js/fuel.js', '/js/gmaps.js', '/js/hosted.js', '/js/icons.js', '/js/incident.js',
   '/js/kenya.js', '/js/map.js', '/js/native.js', '/js/offline.js', '/js/realtime.js', '/js/stops.js', '/js/tracker.js', '/js/ui.js',
   '/js/whatsapp.js', '/js/xlsx.js',
   '/js/views/accounts.js', '/js/views/actions.js', '/js/views/activity.js', '/js/views/dashboard.js', '/js/views/dispatch.js',

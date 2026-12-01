@@ -27,9 +27,9 @@ export const STATUS = {
   cancelled: { label: 'Cancelled', icon: 'x' },
 };
 export const CATEGORY = {
-  general: { label: 'General', icon: 'box', desc: 'Everyday deliveries — any available rider.' },
-  triangle: { label: 'Triangle', icon: 'triangle', desc: 'Reserved for Triangle-designated riders.' },
-  finance: { label: 'Finance', icon: 'coins', desc: 'Cash, cheques & finance documents. Reserved riders.' },
+  general: { label: 'General', icon: 'box', desc: 'Any rider' },
+  triangle: { label: 'Triangle', icon: 'triangle', desc: 'Triangle riders only' },
+  finance: { label: 'Finance', icon: 'coins', desc: 'Cash, cheques, finance papers' },
 };
 export const HANDLING = {
   fragile: { label: 'Fragile', icon: 'fragile' },
@@ -183,8 +183,8 @@ export async function busy(btn, fn) {
 
 export const formData = (form) => Object.fromEntries(new FormData(form).entries());
 
-export function empty(iconName, title, text, action = '') {
-  return html`<div class="empty"><div class="art">${ic(iconName)}</div><h3>${title}</h3><p>${text}</p>${action}</div>`;
+export function empty(iconName, title, action = '') {
+  return html`<div class="empty"><div class="art">${ic(iconName)}</div><h3>${title}</h3>${action}</div>`;
 }
 
 export function routeMini(r, max = 2) {

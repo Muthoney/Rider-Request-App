@@ -2,7 +2,7 @@
 // shifts/overtime, SMS fallback through Africa's Talking, offline sync (idempotency, GPS batches), live events.
 import { test, before, after, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, client, sampleRequest, ORIGIN, proof, PNG } from './helpers.mjs';
+import { startServer, client, sampleRequest, ORIGIN, proof, PNG, building } from './helpers.mjs';
 import { createIntegrations } from '../server/integrations.mjs';
 
 // ---- Africa's Talking, faked at the HTTP level so the real client code runs ----
@@ -116,6 +116,56 @@ describe('rider availability and standby', () => {
     await (await as('dispatch@v2.test')).post(`/api/requests/${req.id}/cancel`, { version: ok.data.request.version, reason: 'test' });
   });
 
+  test('a rider whose motorcycle is in the garage is unavailable, even after clocking out, until they are back', async () => {
+    const rider = await as('rider.b@v2.test');
+    const me = id('rider.b@v2.test');
+    const dispatch = await as('dispatch@v2.test');
+    const set = (body, who = rider) => who.post(`/api/riders/${me}/availability`, body);
+    assert.equal((await set({ status: 'in_service' })).status, 400, 'a reason is required');
+    assert.equal((await set({ status: 'in_service', reason: 'garage', until: new Date(Date.now() - 60e3).toISOString() })).status, 400, 'return time must be ahead');
+    const until = new Date(Date.now() + 3 * 3600e3).toISOString();
+    const r = await set({ status: 'in_service', reason: 'garage', note: 'Puncture, Kirinyaga Rd', until });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.rider.availability, 'in_service');
+    assert.equal(r.data.rider.service.reason, 'garage');
+    assert.equal(r.data.rider.service.note, 'Puncture, Kirinyaga Rd');
+    assert.equal(r.data.rider.service.until, until);
+    assert.ok((await dispatch.get('/api/inbox')).data.items.some((i) => i.event === 'rider_service' && /garage/.test(i.title)), 'dispatch is told');
+    assert.equal((await dispatch.get('/api/live')).data.summary.in_service, 1);
+    assert.equal((await set({ status: 'on_break' })).data.error, 'in_service', 'cannot go on break while in the garage');
+
+    // Clocking out keeps the garage status; dispatch still sees why the rider is unavailable.
+    await clockOut('rider.b@v2.test');
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'in_service');
+    await clockIn('rider.b@v2.test');
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'in_service', 'clocking in does not end it');
+
+    const req = await newRequest();
+    assert.equal((await rider.post(`/api/requests/${req.id}/accept`, { version: req.version })).data.error, 'in_service');
+    const blocked = await assign(req, 'rider.b@v2.test');
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.data.conflicts[0].code, 'rider_in_service');
+
+    // The rider marks themselves back; dispatch is told and jobs work again.
+    const back = await set({ status: 'available' });
+    assert.equal(back.data.rider.availability, 'available');
+    assert.equal(back.data.rider.service, null);
+    assert.ok((await dispatch.get('/api/inbox')).data.items.some((i) => /back on the road/.test(i.title)));
+    const acc = await rider.post(`/api/requests/${req.id}/accept`, { version: req.version });
+    assert.equal(acc.status, 200, JSON.stringify(acc.data));
+    // With a job, the rider can't mark the motorcycle as in the garage (report a breakdown instead).
+    assert.equal((await set({ status: 'in_service', reason: 'service' })).data.error, 'has_jobs');
+    // Dispatch can mark it for the rider once the job is gone; an override assignment ends it.
+    await dispatch.post(`/api/requests/${req.id}/cancel`, { version: acc.data.request.version, reason: 'test' });
+    assert.equal((await set({ status: 'in_service', reason: 'service' }, dispatch)).status, 200);
+    assert.equal((await set({ status: 'in_service', reason: 'garage' }, await as('rider.a@v2.test'))).status, 403, 'other riders cannot');
+    const req2 = await newRequest();
+    const ok = await assign(req2, 'rider.b@v2.test', { acknowledged: true, reason: 'Using the spare motorcycle' });
+    assert.equal(ok.status, 200);
+    assert.equal((await availabilityOf('rider.b@v2.test')).availability, 'assigned');
+    await dispatch.post(`/api/requests/${req2.id}/cancel`, { version: ok.data.request.version, reason: 'test' });
+  });
+
   test('the active-job limit blocks a third job without an override; offline riders get a warning only', async () => {
     await clockIn('rider.c@v2.test');
     const reqs = [await newRequest(), await newRequest(), await newRequest()];
@@ -212,7 +262,7 @@ describe('emergency and incident reporting', () => {
 describe('pickup and drop-off location changes', () => {
   test('the rider is told at once, must confirm a significant change, and the history is kept', async () => {
     await clockIn('rider.a@v2.test');
-    const req = await newRequest({ dropoffs: [{ address: 'Upper Hill Chambers', contactName: 'Mercy', contactPhone: '0722 000 201', ...PIN }] });
+    const req = await newRequest({ dropoffs: [{ address: 'Upper Hill Chambers', contactName: 'Mercy', contactPhone: '0722 000 201', ...PIN, details: building() }] });
     let cur = (await assign(req, 'rider.a@v2.test')).data.request;
     const rider = await as('rider.a@v2.test');
     cur = (await rider.post(`/api/requests/${cur.id}/collect`, { version: cur.version, collectedFrom: 'Reception' })).data.request;
@@ -222,7 +272,7 @@ describe('pickup and drop-off location changes', () => {
     assert.equal((await (await as('client2@v2.test')).post(`/api/requests/${cur.id}/stops/change`, { version: cur.version, kind: 'dropoff', seq: 1, address: 'X' })).status, 404);
     const ch = await client.post(`/api/requests/${cur.id}/stops/change`, {
       version: cur.version, kind: 'dropoff', seq: 1, address: 'Westlands Square', lat: -1.2676, lng: 36.8108,
-      details: { building: 'Westlands Square', floor: '3', unit: 'Suite 302', gate: 'Main reception', landmark: 'Opposite Sarit Centre' }, reason: 'Recipient moved offices',
+      details: { building: 'Westlands Square', buildingNo: 'LR 1870/1', floor: '3', unit: 'Suite 302', gate: 'Main reception', landmark: 'Opposite Sarit Centre' }, reason: 'Recipient moved offices',
     });
     assert.equal(ch.status, 200, JSON.stringify(ch.data));
     assert.equal(ch.data.changes[0].significant, true);
@@ -259,7 +309,7 @@ describe('pickup and drop-off location changes', () => {
   test('editing a request records location changes too', async () => {
     const req = await newRequest();
     const client = await as('client@v2.test');
-    const body = sampleRequest({ version: req.version, pickup: { address: 'New pickup, Kilimani', details: { building: 'Kilimani Heights', floor: 'Ground' } } });
+    const body = sampleRequest({ version: req.version, pickup: { address: 'New pickup, Kilimani', details: building({ building: 'Kilimani Heights', floor: 'Ground floor' }) } });
     const r = await client.patch(`/api/requests/${req.id}`, body);
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.equal(r.data.request.pickup.details.building, 'Kilimani Heights');
@@ -267,6 +317,24 @@ describe('pickup and drop-off location changes', () => {
     assert.equal(detail.locationChanges[0].kind, 'pickup');
     assert.equal(detail.locationChanges[0].needsAck, false, 'no rider yet, so nothing to confirm');
     assert.equal((await client.post('/api/requests', sampleRequest({ pickup: { address: 'A', details: { floor: 'x'.repeat(81) } } }))).status, 400);
+  });
+
+  test('every pickup and drop-off needs all six building details (N/A allowed)', async () => {
+    const client = await as('client@v2.test');
+    const noPickup = await client.post('/api/requests', sampleRequest({ pickup: { address: 'HQ, Westlands' } }));
+    assert.equal(noPickup.status, 400);
+    assert.match(noPickup.data.message, /^Pickup: fill in the building details \(building, building \/ plot no\., floor, apartment \/ office \/ suite, gate or entrance, nearby landmark\)/);
+    const partial = await client.post('/api/requests', sampleRequest({ dropoffs: [{ address: 'Print House', details: building({ gate: '', landmark: ' ' }) }] }));
+    assert.equal(partial.status, 400);
+    assert.match(partial.data.message, /^Drop-off 1: .*\(gate or entrance, nearby landmark\)/);
+    const extra = await client.post('/api/requests', sampleRequest({ extraPickups: [{ address: 'Print House' }] }));
+    assert.match(extra.data.message, /^Pickup 2: fill in the building details/);
+    const na = await client.post('/api/requests', sampleRequest({ dropoffs: [{ address: 'Bungalow, Karen', details: building({ buildingNo: 'N/A', floor: 'Ground floor', unit: 'N/A' }) }] }));
+    assert.equal(na.status, 200, JSON.stringify(na.data));
+    const req = na.data.request;
+    const ch = await client.post(`/api/requests/${req.id}/stops/change`, { version: req.version, kind: 'dropoff', seq: 1, address: 'Elsewhere', details: { building: 'Only this' } });
+    assert.equal(ch.status, 400, 'stop changes need the building details too');
+    assert.match(ch.data.message, /^Drop-off 1: fill in the building details/);
   });
 });
 

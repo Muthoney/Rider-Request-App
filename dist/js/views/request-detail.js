@@ -12,7 +12,7 @@ import { assign, pickRiderDialog, handleError, acceptJob } from './actions.js';
 import { currentPosition } from '../native.js';
 import { lastPosition } from '../tracker.js';
 import { pendingFor } from '../offline.js';
-import { detailsBlock, detailsText, detailsFields, readDetails, detailLists } from '../stops.js';
+import { detailsBlock, detailsText, detailsFields, readDetails, detailLists, missingDetails } from '../stops.js';
 
 const STAFF = ['admin', 'manager', 'dispatcher'];
 const GPS_LABEL = { verified: 'At the stop', distant: 'Away from the pin', captured: 'GPS recorded', outside_kenya: 'Outside Kenya' };
@@ -59,12 +59,12 @@ export async function ackChange(r, change) {
 async function sendProof(r, url, body, meta, done) {
   try {
     const res = await api.act('POST', url, body, { ...meta, requestId: r.id, versioned: true });
-    if (res.queued) { toast('No connection: saved on this phone with its photo, GPS and time. It will sync automatically.', 'warn'); return { queued: true }; }
+    if (res.queued) { toast('Saved offline · syncs later', 'warn'); return { queued: true }; }
     done(res.data);
     return res.data.request;
   } catch (err) {
     if (err.code === 'ack_required') {
-      toast('The address for this stop changed. Check and confirm the new address first.', 'warn');
+      toast('Address changed — confirm it first.', 'warn');
       return { needsAck: err.data?.changeId };
     }
     return handleError(err);
@@ -83,13 +83,13 @@ export function collectDialog(r, p = nextPickup(r) || r.pickup) {
     body: html`
       <div class="field"><label for="cf">Collected from</label><input class="input" id="cf" name="collectedFrom" required value="${p.contactName || ''}" placeholder="Name of the person who handed over" autofocus></div>
       <div class="field"><label for="ci">Number of items <span class="muted">(optional)</span></label><input class="input" id="ci" name="itemCount" type="number" min="1" max="999" inputmode="numeric"></div>
-      ${photoField({ label: 'Photo of the items at pickup', required: false, hint: 'Optional — useful for valuables or damaged packaging' })}
+      ${photoField({ label: 'Photo of the items', required: false })}
       <div class="field"><label for="cdn">D-note number <span class="muted">(optional)</span></label><input class="input" id="cdn" name="dnoteRef" maxlength="60" placeholder="e.g. DN-20431"></div>
-      ${signatureField({ label: 'Sender signs the D-note', hint: 'The person handing over signs to confirm what was collected.' })}
+      ${signatureField({ label: 'Sender signs the D-note' })}
       <div class="field"><label for="cn">Note</label><textarea class="input" id="cn" name="note" maxlength="500" placeholder="Condition of items, seals, anything unusual"></textarea></div>
       ${r.handling.length ? html`<div class="chips">${r.handling.map((h) => html`<span class="badge">${ic(HANDLING[h].icon)}${HANDLING[h].label}</span>`)}</div>` : ''}
       <p class="error-text" id="c-err" hidden></p>
-      <div class="gps-line">${ic('gps', 'sm')} Your GPS position and the time are attached automatically.</div>`,
+      <div class="gps-line">${ic('gps', 'sm')} GPS and time attached</div>`,
     actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('check', 'sm')} Confirm collection</button>`,
     onMount: ({ form, close }) => {
       const photo = wirePhoto(form);
@@ -117,12 +117,12 @@ export function handoverDialog(r, d) {
         <label><input type="radio" name="outcome" value="failed">${ic('alert', 'sm')} Couldn't deliver</label>
       </div>
       <div class="field" data-when="delivered"><label for="rb">Received by</label><input class="input" id="rb" name="receivedBy" value="${d.contactName || ''}" placeholder="Full name of the recipient" autofocus></div>
-      <div data-photo-slot>${photoField({ label: 'Photo of the delivery', required: true, hint: 'Show the items with the recipient or at the door' })}</div>
+      <div data-photo-slot>${photoField({ label: 'Photo of the delivery', required: true })}</div>
       <div class="field" data-when="delivered"><label for="hdn">D-note number <span class="muted">(optional)</span></label><input class="input" id="hdn" name="dnoteRef" maxlength="60" placeholder="e.g. DN-20431"></div>
-      <div data-when="delivered">${signatureField({ label: 'Recipient signs the D-note', required: true, hint: 'Hand the phone to the recipient to sign for the delivery.' })}</div>
+      <div data-when="delivered">${signatureField({ label: 'Recipient signs the D-note', required: true })}</div>
       <div class="field"><label for="hn" data-label>Note <span class="muted">(optional)</span></label><textarea class="input" id="hn" name="note" maxlength="500" placeholder="e.g. Signed at reception"></textarea></div>
       ${r.handling.includes('cash') ? html`<div class="alert warn">${ic('coins', 'sm')}<span>Count the cash with the recipient before handing over.</span></div>` : ''}
-      <div class="gps-line">${ic('gps', 'sm')} Your GPS position is attached and checked against the drop-off pin.</div>
+      <div class="gps-line">${ic('gps', 'sm')} GPS checked against the pin</div>
       <p class="error-text" id="h-err" hidden></p>`,
     actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('check', 'sm')} Record handover</button>`,
     onMount: ({ form, close }) => {
@@ -179,12 +179,11 @@ export async function recordHandover(r, d) {
 export function changeStopDialog(r, kind, stop) {
   const label = kind === 'pickup' ? (pickupsOf(r).length > 1 ? `pickup ${stop.seq}` : 'pickup') : `drop-off ${stop.seq}`;
   return openModal({
-    title: `Change the ${label} address`, subtitle: r.rider ? `${r.rider.name} is told at once and asked to confirm.` : 'The change is recorded in the history.', iconName: 'pin',
+    title: `Change the ${label} address`, subtitle: r.rider ? `${r.rider.name} must confirm` : '', iconName: 'pin',
     body: html`${detailLists()}
       <div class="alert info">${ic('pin', 'sm')}<span>Current: <b>${stop.address}</b>${detailsText(stop.details) ? html`<br><span class="muted">${detailsText(stop.details)}</span>` : ''}</span></div>
       <div class="field"><label for="cs-a">New address</label><input class="input" id="cs-a" name="address" required maxlength="300" value="${stop.address}" autofocus></div>
-      <div class="field"><label for="cs-pin">Map pin <span class="muted">(optional)</span></label><input class="input" id="cs-pin" name="pin" placeholder="Paste a Google Maps link or “-1.28, 36.82”" value="${stop.lat != null ? `${stop.lat}, ${stop.lng}` : ''}">
-        <span class="hint" data-pin-hint>Without a pin, the map uses the landmark or street named in the address.</span></div>
+      <div class="field"><label for="cs-pin">Map pin <span class="muted">(optional)</span></label><input class="input" id="cs-pin" name="pin" placeholder="Paste a Google Maps link or “-1.28, 36.82”" value="${stop.lat != null ? `${stop.lat}, ${stop.lng}` : ''}"></div>
       <div class="form-grid">
         <div class="field"><label for="cs-cn">${kind === 'pickup' ? 'Contact' : 'Recipient'}</label><input class="input" id="cs-cn" name="contactName" maxlength="120" value="${stop.contactName || ''}"></div>
         <div class="field"><label for="cs-cp">Phone</label><input class="input" id="cs-cp" name="contactPhone" type="tel" maxlength="40" value="${stop.contactPhone || ''}"></div>
@@ -199,6 +198,12 @@ export function changeStopDialog(r, kind, stop) {
       const err = form.querySelector('#cs-err');
       const address = form.address.value.trim();
       if (!address) { err.textContent = 'Enter the new address.'; err.hidden = false; return; }
+      form.querySelectorAll('[data-det][aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+      const missingDet = missingDetails(form);
+      if (missingDet.length) {
+        missingDet.forEach((i) => i.setAttribute('aria-invalid', 'true'));
+        err.textContent = 'Fill in all the building details (write N/A where one doesn’t apply).'; err.hidden = false; missingDet[0].focus(); return;
+      }
       const { parsePin } = await import('../whatsapp.js');
       const pinText = form.pin.value.trim();
       const pin = pinText ? parsePin(pinText) : null;
@@ -280,7 +285,7 @@ export async function render(el, ctx) {
           ${r.source === 'whatsapp' ? html`<span class="badge b-outline">${ic('message')}From WhatsApp</span>` : ''}
           ${r.runName ? html`<a class="badge s-assigned" href="#/runs" style="text-decoration:none">${ic('route')}${r.runName}</a>` : ''}</div>
         <h1>${r.title}</h1>
-        <p>Requested by ${r.requester.name} · ${fmtDateTime(r.createdAt)} · version ${r.version}</p>
+        <p>${r.requester.name} · ${fmtDateTime(r.createdAt)}</p>
       </div>
       <div class="row wrap">
         ${ctx.user.role === 'manager' ? readOnlyChip() : ''}
@@ -292,16 +297,16 @@ export async function render(el, ctx) {
       </div>
     </div>
 
-    ${data.__offline ? html`<div class="alert warn" style="margin-bottom:16px">${ic('wifiOff', 'sm')}<span><b>Offline.</b> Showing the copy saved ${timeAgo(new Date(data.__cachedAt).toISOString())}. What you record now is kept on this phone and synced later.</span></div>` : ''}
-    ${r.pendingSync ? html`<div class="alert info" style="margin-bottom:16px">${ic('cloud', 'sm')}<span>${r.pendingSync} action${r.pendingSync > 1 ? 's' : ''} on this delivery ${r.pendingSync > 1 ? 'are' : 'is'} saved on this phone and waiting to sync.</span></div>` : ''}
+    ${data.__offline ? html`<div class="alert warn" style="margin-bottom:16px">${ic('wifiOff', 'sm')}<span><b>Offline</b> · saved ${timeAgo(new Date(data.__cachedAt).toISOString())}</span></div>` : ''}
+    ${r.pendingSync ? html`<div class="alert info" style="margin-bottom:16px">${ic('cloud', 'sm')}<span>${r.pendingSync} unsynced action${r.pendingSync > 1 ? 's' : ''}</span></div>` : ''}
     ${needsAck.map((c) => html`<div class="alert err change-alert" style="margin-bottom:16px">${ic('pin', 'sm')}<span class="grow"><b>${c.kind === 'pickup' ? 'Pickup' : `Drop-off ${c.seq}`} address changed</b> by ${c.by} ${timeAgo(c.at)}.<br>
       <s class="muted">${c.from.address}</s> → <b>${c.to.address}</b>${c.distanceKm != null ? ` (${c.distanceKm} km away)` : ''}${c.reason ? html`<br><span class="muted">“${c.reason}”</span>` : ''}</span>
       <button class="btn danger solid" data-ack="${c.id}">${ic('check', 'sm')} Confirm new address</button></div>`)}
     ${r.status === 'cancelled' ? html`<div class="alert err" style="margin-bottom:16px">${ic('x', 'sm')}<span><b>Cancelled.</b> ${r.cancelReason || 'No reason given.'}</span></div>` : ''}
     ${isUpcoming(r) ? html`<div class="alert sched" style="margin-bottom:16px">${ic('calendar', 'sm')}<span><b>Scheduled pickup: ${new Date(r.scheduledAt).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</b> (${timeAgo(r.scheduledAt)}).
-      ${r.rider ? `${r.rider.name} is booked for it.` : 'A rider will be assigned before then.'}</span></div>` : ''}
-    ${canAccept ? html`<div class="alert info" style="margin-bottom:16px">${ic('hand2', 'sm')}<span><b>This job is open.</b> ${ctx.user.onShift ? 'Accept it to make it yours. Dispatch is told automatically.' : 'Switch on shift to accept it.'}</span></div>` : ''}
-    ${failed ? html`<div class="alert warn" style="margin-bottom:16px">${ic('alert', 'sm')}<span><b>${failed} drop-off${failed > 1 ? 's' : ''} could not be delivered.</b> The rider can retry from this page.</span></div>` : ''}
+      ${r.rider ? r.rider.name : ''}</span></div>` : ''}
+    ${canAccept && !ctx.user.onShift ? html`<div class="alert info" style="margin-bottom:16px">${ic('power', 'sm')}<span>Go on shift to accept.</span></div>` : ''}
+    ${failed ? html`<div class="alert warn" style="margin-bottom:16px">${ic('alert', 'sm')}<span><b>${failed} drop-off${failed > 1 ? 's' : ''} failed</b></span></div>` : ''}
 
     <div class="grid g-main-wide">
       <div class="stack">
@@ -365,7 +370,7 @@ export async function render(el, ctx) {
         </section>` : ''}
 
         <section class="card">
-          <div class="card-head"><div><h2>Collection &amp; handover records</h2><p>Photos, signed D-notes, GPS position and time recorded by the assigned rider</p></div></div>
+          <div class="card-head"><h2>Proof</h2></div>
           ${records.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>Record</th><th>By</th><th>Counterpart</th><th>Proof</th><th class="hide-sm">Note</th><th>When</th></tr></thead><tbody>
             ${records.map((x) => html`<tr>
               <td><span class="badge ${x.kind === 'collection' ? 's-collected' : x.outcome === 'failed' ? 's-failed' : 's-delivered'}">${ic(x.kind === 'collection' ? 'package' : 'hand')}${x.kind === 'collection' ? (pickupsOf(r).length > 1 ? `Pickup ${x.pickupSeq}` : 'Collection') : `Drop-off ${x.dropoffSeq}${x.outcome === 'failed' ? ' · failed' : ''}`}</span></td>
@@ -376,11 +381,11 @@ export async function render(el, ctx) {
                 ${x.dnoteRef ? html`<span class="badge b-outline mono">${x.dnoteRef}</span>` : ''}
                 ${!x.photo && !x.signature && !x.dnoteRef ? html`<span class="muted">—</span>` : ''}</div></td>
               <td class="hide-sm muted">${x.note || '—'}${x.gps ? html`<div class="gps-tag ${x.gpsStatus}">${ic('gps', 'sm')}${GPS_LABEL[x.gpsStatus] || 'GPS'} <a href="https://www.google.com/maps/search/?api=1&query=${x.gps.lat},${x.gps.lng}" target="_blank" rel="noopener">map</a></div>` : ''}</td><td class="nowrap muted">${fmtDateTime(x.createdAt)}</td></tr>`)}
-          </tbody></table></div>` : html`<div class="card-body muted">No records yet. At pickup the rider records who handed over (a photo is optional). At each drop-off they photograph the handover and the recipient signs the D-note.</div>`}
+          </tbody></table></div>` : html`<div class="card-body muted">No records yet</div>`}
         </section>
         ${ratingCard(r)}
         ${changes.length ? html`<section class="card">
-          <div class="card-head"><div><h2>Address changes</h2><p>Every change to a pickup or drop-off after the request was made</p></div><span class="muted">${changes.length}</span></div>
+          <div class="card-head"><h2>Address changes</h2><span class="muted">${changes.length}</span></div>
           <div class="list">${changes.map((c) => html`<div class="list-item">
             <span class="avatar sm" style="background:var(--st-pending-bg);color:var(--st-pending)">${ic('pin', 'sm')}</span>
             <div class="grow"><b>${c.kind === 'pickup' ? (pickupsOf(r).length > 1 ? `Pickup ${c.seq}` : 'Pickup') : `Drop-off ${c.seq}`}</b> · ${c.by} · ${fmtDateTime(c.at)}
@@ -389,7 +394,7 @@ export async function render(el, ctx) {
             <span class="badge ${c.needsAck ? 's-failed' : c.acknowledgedAt && c.significant ? 's-delivered' : 'b-outline'}">${c.needsAck ? 'Rider to confirm' : c.significant && c.acknowledgedAt ? `Confirmed ${fmtTime(c.acknowledgedAt)}` : 'Recorded'}</span>
           </div>`)}</div></section>` : ''}
         ${(data.incidents || []).length ? html`<section class="card">
-          <div class="card-head"><h2>${ic('sos', 'sm')} Incidents on this delivery</h2></div>
+          <div class="card-head"><h2>${ic('sos', 'sm')} Incidents</h2></div>
           <div class="list">${data.incidents.map((x) => html`<a class="list-item" href="#/incidents/${x.id}">
             <span class="avatar sm" style="background:var(--danger-bg);color:var(--danger)">${ic('sos', 'sm')}</span>
             <div class="grow"><b>${x.type}</b> · ${x.rider.name} · ${fmtDateTime(x.createdAt)}<div class="req-sub">${x.description || ''}</div></div>
@@ -401,18 +406,18 @@ export async function render(el, ctx) {
           <div class="card-head"><h3>Rider</h3>${canAssign ? html`<button class="btn sm ghost" data-act="assign">${r.rider ? 'Change' : 'Assign'}</button>` : ''}</div>
           <div class="card-body">
             ${r.rider ? html`<div class="row">${avatar(r.rider.name, 'lg')}<div class="grow"><b>${r.rider.name}</b> ${vehicleBadge(data.fuel?.estimate?.vehicle)}
-                <div class="muted" style="font-size:13px">${r.status === 'assigned' ? 'Heading to pickup' : r.status === 'collected' ? 'Carrying the items' : r.status === 'delivered' ? 'Delivery complete' : ''}</div></div>
+                <div class="muted" style="font-size:13px">${r.status === 'assigned' ? 'En route to pickup' : r.status === 'collected' ? 'Carrying items' : ''}</div></div>
                 ${r.rider.phone && !isRider ? html`<a class="btn sm primary" href="${telHref(r.rider.phone)}" data-contact="rider" aria-label="Call ${r.rider.name}">${ic('phone', 'sm')} Call</a>` : ''}</div>
-              ${data.rating && staff ? html`<p class="muted" style="font-size:12.5px;margin-top:10px">Client rating for this delivery: ${starsShow(data.rating.stars)}</p>` : ''}
-              ${['collected', 'delivered'].includes(r.status) ? html`<p class="muted" style="font-size:12.5px;margin-top:12px">${ic('lock', 'sm')} The rider is fixed once the items are collected.</p>` : ''}`
-            : html`<div class="row"><span class="avatar lg" style="background:var(--surface-3);color:var(--muted)">${ic('bike')}</span><div><b>No rider yet</b><div class="muted" style="font-size:13px">${CATEGORY[r.category].label === 'General' ? 'Any available rider' : `${CATEGORY[r.category].label}-designated rider required`}</div></div></div>`}
+              ${data.rating && staff ? html`<p class="muted" style="font-size:12.5px;margin-top:10px">${starsShow(data.rating.stars)}</p>` : ''}
+`
+            : html`<div class="row"><span class="avatar lg" style="background:var(--surface-3);color:var(--muted)">${ic('bike')}</span><div><b>Unassigned</b><div class="muted" style="font-size:13px">${CATEGORY[r.category].desc}</div></div></div>`}
           </div>
         </section>
         ${contactsCard(r, isRider, owner)}
         <section id="route-map"></section>
         ${eta?.available ? html`<p class="eta-line">${ic('clock', 'sm')} <b>≈ ${eta.minutes} min</b> to ${eta.to.kind === 'pickup' ? 'the pickup' : `drop-off ${eta.to.seq}`} · ${eta.km} km · arrives ≈ ${fmtTime(eta.arriveBy)} <span class="muted">(${eta.source === 'google' ? 'Google traffic' : 'estimate'})</span></p>` : ''}
         ${track.rider ? html`<p class="muted" style="font-size:12.5px;margin-top:-8px">${ic('gps', 'sm')} ${r.rider?.name} · GPS ${timeAgo(track.rider.recordedAt)}${track.rider.speed != null ? ` · ${Math.round(track.rider.speed)} km/h` : ''}</p>`
-          : inProgress() ? html`<p class="faint" style="font-size:12.5px;margin-top:-8px">${ic('gpsOff', 'sm')} No live position — the rider shares GPS only while on shift with the app open.</p>` : ''}
+          : inProgress() ? html`<p class="faint" style="font-size:12.5px;margin-top:-8px">${ic('gpsOff', 'sm')} No live position</p>` : ''}
         ${fuelCard(data.fuel, r)}
         ${staff ? notificationsCard(data.notifications, r, writer) : ''}
         ${overrides.length ? html`
@@ -460,7 +465,7 @@ export async function render(el, ctx) {
           <p class="faint" style="font-size:12px">${g.by ? `${g.by} · ` : ''}${fmtDateTime(g.createdAt)}</p></div></section>`;
     }
     if (!data.canRate) return '';
-    return html`<section class="card rate-card"><div class="card-head"><div><h2>${ic('star', 'sm')} Rate ${r.rider.name}</h2><p>How did the delivery go? Your rating helps dispatch.</p></div></div>
+    return html`<section class="card rate-card"><div class="card-head"><h2>${ic('star', 'sm')} Rate ${r.rider.name}</h2></div>
       <form class="card-body stack" id="rate-form">
         ${starRow('stars', 'Overall', 0, true)}
         <details class="more"><summary>Rate specific areas <span class="muted">(optional)</span></summary>
@@ -476,11 +481,11 @@ export async function render(el, ctx) {
     const q = fuel.actual || fuel.estimate;
     return html`<section class="card">
       <div class="card-head"><h3>${ic('fuel', 'sm')} ${fuel.actual ? 'Trip cost' : 'Quote estimate'}</h3>
-        <span class="badge ${q.source === 'gps' ? 's-delivered' : 'b-outline'}">${q.source === 'gps' ? 'GPS distance' : 'Estimated'}</span></div>
+        <span class="badge ${q.source === 'gps' ? 's-delivered' : q.source === 'google' ? 's-assigned' : 'b-outline'}" title="${q.source === 'google' ? 'Distance along roads from Google Maps' : q.source === 'gps' ? "Distance from the rider's GPS" : 'Straight-line distance between stops × road factor'}">${q.source === 'gps' ? 'GPS distance' : q.source === 'google' ? html`${ic('route')}Road distance` : 'Estimated'}</span></div>
       <div class="card-body stack-sm">
         ${breakdown(q, fuel.settings)}
-        ${fuel.actual ? html`<p class="faint" style="font-size:12px">Quoted before the trip: ${kes(fuel.estimate.total)} for ≈${fuel.estimate.km} km.</p>` : ''}
-        ${fuel.estimate.placedStops < fuel.estimate.totalStops ? html`<p class="faint" style="font-size:12px">${fuel.estimate.totalStops - fuel.estimate.placedStops} stop(s) couldn't be placed in Kenya, so the distance is incomplete. Add pins to improve it.</p>` : ''}
+        ${fuel.actual ? html`<p class="faint" style="font-size:12px">Quoted ${kes(fuel.estimate.total)} · ≈${fuel.estimate.km} km</p>` : ''}
+        ${fuel.estimate.placedStops < fuel.estimate.totalStops ? html`<p class="faint" style="font-size:12px">${fuel.estimate.totalStops - fuel.estimate.placedStops} stop(s) off the map</p>` : ''}
         ${staff ? html`<a class="btn sm ghost" href="#/fuel">${ic('calc', 'sm')} Fuel &amp; quotes</a>` : ''}
       </div></section>`;
   }
@@ -497,7 +502,7 @@ export async function render(el, ctx) {
           <div class="grow"><b>${n.channel === 'whatsapp' ? 'WhatsApp' : n.channel === 'sms' ? 'SMS' : 'No message'}</b> <span class="muted">to ${n.rider}${n.recipient ? ` · ${n.recipient}` : ''}</span>
             ${n.error ? html`<div class="req-sub error-text">${n.error}</div>` : ''}<div class="req-sub">${fmtDateTime(n.createdAt)}</div></div>
           <span class="badge ${TONE[n.status]}">${LABEL[n.status]}</span></div>`)}</div>`
-        : html`<div class="card-body muted" style="font-size:13px">The rider gets a WhatsApp message (or an SMS if WhatsApp fails) as soon as they're assigned.</div>`}
+        : html`<div class="card-body muted" style="font-size:13px">None sent</div>`}
     </section>`;
   }
 
@@ -581,7 +586,7 @@ export async function render(el, ctx) {
     }));
     el.querySelector('[data-act=cancel]')?.addEventListener('click', async (e) => {
       const reason = await openModal({
-        title: `Cancel ${r.ref}?`, subtitle: 'The requester and rider will see that it was cancelled.', iconName: 'x', tone: 'warn',
+        title: `Cancel ${r.ref}?`, iconName: 'x', tone: 'warn',
         body: html`<div class="field"><label for="cr">Reason <span class="muted">(optional)</span></label><input class="input" id="cr" name="reason" maxlength="300" placeholder="e.g. No longer needed" autofocus></div>`,
         actions: html`<button type="button" class="btn" data-close>Keep request</button><button class="btn danger solid" type="submit">Cancel request</button>`,
         onMount: ({ form, close }) => form.addEventListener('submit', (ev) => { ev.preventDefault(); close({ reason: form.reason.value.trim() }); }),

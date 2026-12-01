@@ -10,6 +10,7 @@ const hrs = (m) => `${(m / 60).toFixed(1)} h`;
 
 export async function render(el, ctx) {
   let days = 30;
+  const closed = new Set(); // collapsed sections survive a period change
   let perf, shifts;
   const load = async () => {
     const from = new Date(Date.now() - days * 864e5).toISOString();
@@ -30,7 +31,7 @@ export async function render(el, ctx) {
     const avg = rated.length ? rated.reduce((s, r) => s + r.ratings.stars * r.ratings.count, 0) / rated.reduce((s, r) => s + r.ratings.count, 0) : null;
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Rider performance</h1><p>Client ratings, delivery record, incidents, hours and overtime for the last ${days} days.</p></div>
+        <div><h1>Rider performance</h1><p>Last ${days} days</p></div>
         <div class="row wrap"><div class="seg" role="group" aria-label="Period">${PERIODS.map(([d, l]) => html`<button data-d="${d}" class="${days === d ? 'on' : ''}">${l}</button>`)}</div>${exportBtn()}</div>
       </div>
       <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
@@ -39,7 +40,9 @@ export async function render(el, ctx) {
         <div class="card stat"><div class="k"><span class="dot s-pending">${ic('clock', 'sm')}</span>Hours worked</div><div class="v">${(list.reduce((s, r) => s + r.hours.minutes, 0) / 60).toFixed(0)}<small>h</small></div></div>
         <div class="card stat"><div class="k"><span class="dot s-failed">${ic('sos', 'sm')}</span>Incidents</div><div class="v">${list.reduce((s, r) => s + r.incidents, 0)}</div></div>
       </div>
-      ${list.length ? html`<section class="card"><div class="table-wrap"><table class="table perf">
+      ${list.length ? html`<section class="card"><details class="card-more" data-sec="riders" ${closed.has('riders') ? '' : 'open'}>
+        <summary class="card-head"><h2>Riders</h2><span class="row" style="gap:12px"><span class="muted">${list.length}</span>${ic('chevronDown', 'sm')}</span></summary>
+        <div class="table-wrap"><table class="table perf">
         <thead><tr><th>Rider</th><th>Rating</th><th class="hide-sm">Professionalism</th><th class="hide-sm">Timeliness</th><th class="hide-sm">Communication</th><th class="hide-sm">Handling</th>
           <th>Deliveries</th><th class="hide-sm">Avg time</th><th class="hide-sm">Failed</th><th class="hide-sm">Incidents</th><th>Hours</th><th>Overtime</th></tr></thead>
         <tbody>${list.map((r) => html`<tr>
@@ -51,10 +54,14 @@ export async function render(el, ctx) {
           <td class="hide-sm">${r.failedDropoffs}</td><td class="hide-sm">${r.incidents}</td>
           <td class="nowrap">${hrs(r.hours.minutes)} <span class="muted">· ${r.hours.shifts} shift${r.hours.shifts === 1 ? '' : 's'}</span></td>
           <td class="nowrap">${r.hours.overtimeMinutes ? html`${hrs(r.hours.overtimeMinutes)}${r.hours.unapprovedOvertimeMinutes ? html` <span class="badge s-failed" title="Not approved">${hrs(r.hours.unapprovedOvertimeMinutes)} unapproved</span>` : ''}` : html`<span class="muted">—</span>`}</td>
-        </tr>`)}</tbody></table></div></section>` : html`<div class="card">${empty('chart', 'No riders yet', 'Add rider accounts to see their performance.')}</div>`}
-      ${list.some((r) => r.comments.length) ? html`<section class="card" style="margin-top:20px"><div class="card-head"><h2>Recent client feedback</h2></div>
+        </tr>`)}</tbody></table></div></details></section>` : html`<div class="card">${empty('chart', 'No riders yet')}</div>`}
+      ${list.some((r) => r.comments.length) ? html`<section class="card" style="margin-top:20px"><details class="card-more" data-sec="feedback" ${closed.has('feedback') ? '' : 'open'}>
+        <summary class="card-head"><h2>Recent client feedback</h2>${ic('chevronDown', 'sm')}</summary>
         <div class="list">${list.flatMap((r) => r.comments.map((c) => ({ ...c, rider: r.rider.name }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map((c) => html`
-          <div class="list-item">${starsShow(c.stars)}<div class="grow"><b>${c.rider}</b> · <span class="mono">${c.ref}</span> · <span class="muted">${fmtDateTime(c.createdAt)}</span><div class="req-sub">“${c.comment}”</div></div></div>`)}</div></section>` : ''}`);
+          <div class="list-item">${starsShow(c.stars)}<div class="grow"><b>${c.rider}</b> · <span class="mono">${c.ref}</span> · <span class="muted">${fmtDateTime(c.createdAt)}</span><div class="req-sub">“${c.comment}”</div></div></div>`)}</div></details></section>` : ''}`);
+    el.querySelectorAll('details[data-sec]').forEach((d) => d.addEventListener('toggle', () => {
+      if (d.open) closed.delete(d.dataset.sec); else closed.add(d.dataset.sec);
+    }));
     el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', async () => { days = +b.dataset.d; await load(); paint(); }));
     el.querySelector('[data-export]')?.addEventListener('click', () => {
       downloadXlsx(stamp('rider-performance'), {

@@ -1,15 +1,20 @@
 // Shared request actions: assignment with priority-rule overrides, stale-version handling.
 import { api } from '../api.js';
-import { html, ic, openModal, toast, avatar, tagBadges, vehicleBadge, fmtTime, timeAgo } from '../ui.js';
+import { html, ic, openModal, toast, avatar, tagBadges, vehicleBadge, fmtTime, fmtDateTime, timeAgo } from '../ui.js';
 
 export const AVAIL_BADGE = {
   available: ['s-delivered', 'Available'], assigned: ['s-assigned', 'Assigned'], on_delivery: ['s-collected', 'On delivery'],
-  on_break: ['s-pending', 'On break'], offline: ['b-outline', 'Offline'],
+  on_break: ['s-pending', 'On break'], in_service: ['s-failed', 'In garage'], offline: ['b-outline', 'Offline'],
 };
+const SERVICE_LABEL = { garage: 'In garage', service: 'At service', other: 'No motorcycle' };
+/** "back 15:30" / "back Thu 20 Nov, 15:30" for a rider whose motorcycle is in the garage. */
+export const serviceBack = (sv) => (sv?.until ? `back ${fmtDateTime(sv.until)}` : 'no return time');
 /** Availability badge for a rider row from /api/stats or /api/live. */
 export const availBadge = (rd) => {
-  const [tone, label] = AVAIL_BADGE[rd.availability] || AVAIL_BADGE[rd.onShift ? 'available' : 'offline'];
-  return html`<span class="badge dot ${tone}">${label}</span>${rd.unresponsive ? html`<span class="badge s-failed" title="No contact from the rider's app since ${rd.lastSeenAt ? fmtTime(rd.lastSeenAt) : 'clock-in'}">${ic('wifiOff')}Not responding</span>` : ''}${rd.breakOverdue ? html`<span class="badge s-failed">${ic('coffee')}Long break</span>` : ''}`;
+  const [tone, base] = AVAIL_BADGE[rd.availability] || AVAIL_BADGE[rd.onShift ? 'available' : 'offline'];
+  const sv = rd.availability === 'in_service' ? rd.service : null;
+  const label = sv ? SERVICE_LABEL[sv.reason] || base : base;
+  return html`<span class="badge dot ${tone}" ${sv ? html`title="${sv.label}${sv.note ? ` · ${sv.note}` : ''} · since ${fmtDateTime(sv.since)}"` : ''}>${label}</span>${sv ? html`<span class="badge ${sv.overdue ? 's-failed' : 'b-outline'}">${ic('wrench')}${sv.overdue ? `Overdue · was due ${fmtTime(sv.until)}` : serviceBack(sv)}</span>` : ''}${rd.unresponsive ? html`<span class="badge s-failed" title="No contact from the rider's app since ${rd.lastSeenAt ? fmtTime(rd.lastSeenAt) : 'clock-in'}">${ic('wifiOff')}Not responding</span>` : ''}${rd.breakOverdue ? html`<span class="badge s-failed">${ic('coffee')}Long break</span>` : ''}`;
 };
 export const ratingBadge = (rd) => (rd.rating ? html`<span class="badge b-outline" title="${rd.rating.count} client rating${rd.rating.count === 1 ? '' : 's'}">${ic('starFill')}${rd.rating.avg.toFixed(1)}</span>` : '');
 export const lastSeen = (rd) => (rd.lastSeenAt ? `seen ${timeAgo(rd.lastSeenAt)}` : 'not seen yet');
@@ -18,7 +23,7 @@ export const lastSeen = (rd) => (rd.lastSeenAt ? `seen ${timeAgo(rd.lastSeenAt)}
 export function overrideDialog({ conflicts, rider, request }) {
   return openModal({
     title: conflicts.every((c) => c.code.startsWith('rider_')) ? `${rider} is not free` : 'Priority rule conflict',
-    subtitle: `Assigning ${rider} to ${request.ref} needs an authorised override. Overrides are recorded in the request history.`,
+    subtitle: `${request.ref} · reason required`,
     iconName: 'alert', tone: 'warn',
     body: html`
       <div class="stack-sm">${conflicts.map((c) => html`<div class="alert warn">${ic('triangle', 'sm')}<span>${c.message}</span></div>`)}</div>
@@ -84,7 +89,7 @@ export async function acceptJob(request) {
     toast(`${request.ref} is yours. Head to the pickup.`);
     return res.request;
   } catch (err) {
-    toast(err.message, ['taken', 'off_shift', 'busy', 'on_break'].includes(err.code) ? 'warn' : 'err');
+    toast(err.message, ['taken', 'off_shift', 'busy', 'on_break', 'in_service'].includes(err.code) ? 'warn' : 'err');
     return null;
   }
 }
@@ -107,9 +112,11 @@ export function pickRiderDialog({ request, riders }) {
     body: html`<div class="pick-list">
       ${(() => {
         const ready = (r) => r.onShift && r.availability === 'available' && !r.unresponsive && !r.atCapacity;
-        const busyR = (r) => r.onShift && !ready(r) && r.availability !== 'on_break';
+        const garage = (r) => r.availability === 'in_service';
+        const busyR = (r) => r.onShift && !ready(r) && r.availability !== 'on_break' && !garage(r);
         return [['Ready now', riders.filter(ready), 'on'], ['Busy · assigned, on delivery or not responding', riders.filter(busyR).sort((a, b) => (a.openJobs ?? 0) - (b.openJobs ?? 0)), 'busy'],
-          ['On break', riders.filter((r) => r.onShift && r.availability === 'on_break'), 'brk'], ['Offline · clocked out', riders.filter((r) => !r.onShift), 'off']];
+          ['On break', riders.filter((r) => r.onShift && r.availability === 'on_break'), 'brk'], ['In garage / service · no motorcycle', riders.filter(garage), 'svc'],
+          ['Offline · clocked out', riders.filter((r) => !r.onShift && !garage(r)), 'off']];
       })().map(([label, list, kind]) => (list.length ? html`
         <div class="pick-group ${kind === 'on' ? 'on' : 'off'}">${kind === 'on' ? html`<span class="onshift"></span>` : html`<span class="offshift"></span>`}${label}<span class="n">${list.length}</span></div>
         ${list.map((r) => html`

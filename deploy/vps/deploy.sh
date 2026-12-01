@@ -4,14 +4,19 @@
 #   deploy/vps/deploy.sh --skip-tests
 # Settings come from deploy/vps/target.env (git-ignored), e.g.
 #   DEPLOY_HOST=deploy@203.0.113.10
-#   DOMAIN=ride-request.lookmedia.co.ke
+#   DOMAIN=riders.lookmedia.site
 #   SSH_KEY=~/.ssh/lookmedia_vps
+#   STACK=shared   (optional) app only, behind a Caddy that already runs on the server (compose.shared.yml)
+#   APP_DIR=/opt/rider-requests-v2  CONTAINER=rider-requests-v2   (optional, defaults below)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 HERE=deploy/vps
 [ -f "$HERE/target.env" ] && . "$HERE/target.env"
 : "${DEPLOY_HOST:?Set DEPLOY_HOST in deploy/vps/target.env (e.g. deploy@203.0.113.10)}"
-DOMAIN=${DOMAIN:-ride-request.lookmedia.co.ke}
+DOMAIN=${DOMAIN:-riders.lookmedia.site}
+STACK=${STACK:-own}
+APP_DIR=${APP_DIR:-/opt/rider-requests}
+CONTAINER=${CONTAINER:-rider-requests}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/lookmedia_vps}
 SSH=(ssh -i "${SSH_KEY/#\~/$HOME}" -o IdentitiesOnly=yes "$DEPLOY_HOST")
 
@@ -26,14 +31,19 @@ if [ "${1:-}" != "--skip-tests" ]; then
 fi
 
 echo "==> Uploading $SHA"
-git archive --format=tar HEAD | "${SSH[@]}" "rm -rf /opt/rider-requests/src && mkdir -p /opt/rider-requests/src && tar -x -C /opt/rider-requests/src"
+git archive --format=tar HEAD | "${SSH[@]}" "rm -rf $APP_DIR/src && mkdir -p $APP_DIR/src && tar -x -C $APP_DIR/src"
 
 echo "==> Building and switching over on the server"
-"${SSH[@]}" bash -s -- "$SHA" "$DOMAIN" <<'REMOTE'
+"${SSH[@]}" bash -s -- "$SHA" "$DOMAIN" "$STACK" "$APP_DIR" "$CONTAINER" <<'REMOTE'
 set -euo pipefail
-SHA=$1 DOMAIN=$2
-cd /opt/rider-requests
-cp src/deploy/vps/compose.yml src/deploy/vps/Caddyfile .
+SHA=$1 DOMAIN=$2 STACK=$3 APP_DIR=$4 CONTAINER=$5
+cd "$APP_DIR"
+if [ "$STACK" = shared ]; then
+  cp src/deploy/vps/compose.shared.yml compose.yml
+else
+  cp src/deploy/vps/compose.yml src/deploy/vps/Caddyfile .
+fi
+[ -d backups ] || install -d -o 1000 -g 1000 backups   # the container runs as uid 1000 (node)
 
 if [ ! -f app.env ]; then
   sed -E '/^(APP_ORIGIN|COOKIE_SECURE|TRUST_PROXY)=/d' src/.env.example > app.env
@@ -44,9 +54,9 @@ fi
 docker build -q -f src/deploy/Dockerfile -t "rider-requests:$SHA" src >/dev/null
 
 PREV=$(sed -n 's/^APP_TAG=//p' .env 2>/dev/null || true)
-if docker ps --format '{{.Names}}' | grep -qx rider-requests; then
+if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
   echo "   Backing up the database first"
-  docker exec rider-requests node --no-warnings=ExperimentalWarning server/backup.mjs
+  docker exec "$CONTAINER" node --no-warnings=ExperimentalWarning server/backup.mjs
 fi
 
 printf 'DOMAIN=%s\nAPP_TAG=%s\n' "$DOMAIN" "$SHA" > .env
@@ -55,14 +65,14 @@ docker compose up -d --remove-orphans
 echo -n "   Waiting for the app to be healthy"
 status=starting
 for _ in $(seq 1 30); do
-  status=$(docker inspect -f '{{.State.Health.Status}}' rider-requests 2>/dev/null || echo missing)
+  status=$(docker inspect -f '{{.State.Health.Status}}' "$CONTAINER" 2>/dev/null || echo missing)
   [ "$status" = healthy ] && break
   echo -n .; sleep 3
 done
 echo " $status"
 
 if [ "$status" != healthy ]; then
-  docker logs --tail 40 rider-requests || true
+  docker logs --tail 40 "$CONTAINER" || true
   if [ -n "$PREV" ] && [ "$PREV" != "$SHA" ]; then
     echo "!! New version is not healthy. Rolling back to $PREV"
     printf 'DOMAIN=%s\nAPP_TAG=%s\n' "$DOMAIN" "$PREV" > .env

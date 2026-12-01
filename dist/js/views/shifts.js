@@ -17,6 +17,20 @@ export async function render(el, ctx) {
   let pendingOt = [];
   let mine = null;
   let me = { ...ctx.user };
+  // Shift log filter (staff): a date range picked from calendars, plus a rider search.
+  const dayInput = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+  let logFrom = dayInput(Date.now() - 7 * 864e5);
+  let logTo = dayInput(Date.now());
+  let logQ = '';
+  const logRange = () => {
+    const from = new Date(`${logFrom}T00:00`), to = new Date(`${logTo}T00:00`);
+    to.setDate(to.getDate() + 1); // inclusive end day
+    return { from: from.toISOString(), to: to.toISOString() };
+  };
+  const loadLog = async () => {
+    const { from, to } = logRange();
+    report = await api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] }));
+  };
   let trackerOff = () => {};
   ctx.onCleanup(() => trackerOff());
 
@@ -26,7 +40,7 @@ export async function render(el, ctx) {
     const [shifts, stats, rep, ot, sm] = await Promise.all([
       api.get(`/api/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
       staff ? api.get('/api/stats') : Promise.resolve(null),
-      api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] })),
+      staff ? loadLog().then(() => report) : api.get(`/api/shifts/report?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).catch(() => ({ shifts: [] })),
       api.get(`/api/overtime${staff ? '?status=pending' : ''}`).catch(() => ({ overtime: [] })),
       staff ? Promise.resolve(null) : api.get('/api/shift/me').catch(() => null),
     ]);
@@ -59,7 +73,7 @@ export async function render(el, ctx) {
         ${avatar(rd.name)}
         <div class="grow"><b>${rd.name}</b> ${vehicleBadge(rd.vehicle)}
           <div class="req-sub"><span class="${rd.onShift ? 'onshift' : 'offshift'}"></span>${rd.onShift ? `Since ${fmtTime(rd.onShiftSince)} · ${dur(Date.now() - new Date(rd.onShiftSince))}` : 'Not on shift'}</div>
-          <div class="row wrap" style="gap:4px;margin-top:4px">${tagBadges(rd.tags)}${rd.onShift ? availBadge(rd) : ''}
+          <div class="row wrap" style="gap:4px;margin-top:4px">${tagBadges(rd.tags)}${rd.onShift || rd.availability === 'in_service' ? availBadge(rd) : ''}
             ${rd.shift?.overLimit ? html`<span class="badge s-failed">${ic('clock')}Past shift by ${dur((rd.shift.overtimeMinutes - rd.shift.approvedMinutes) * 60e3)}</span>` : rd.shift?.overtimeMinutes ? html`<span class="badge s-pending">${ic('clock')}Approved overtime</span>` : ''}</div>
         </div>
       </div>
@@ -69,16 +83,16 @@ export async function render(el, ctx) {
       </div>
     </section>`;
 
-  const done = () => report.shifts.filter((x) => !x.inProgress);
+  const done = () => report.shifts.filter((x) => !x.inProgress && (!logQ || x.rider.name.toLowerCase().includes(logQ.toLowerCase())));
   const logTable = () => done().length ? html`<div class="table-wrap"><table class="table"><thead><tr>${staff ? html`<th>Rider</th>` : ''}<th>Started</th><th>Ended</th><th>Length</th><th>Standard</th><th>Overtime</th></tr></thead><tbody>
-    ${done().slice(0, 60).map((s) => html`<tr>${staff ? html`<td>${s.rider.name}</td>` : ''}<td class="nowrap">${fmtDateTime(s.startsAt)}</td><td class="nowrap">${fmtDateTime(s.endsAt)}</td>
+    ${done().slice(0, 500).map((s) => html`<tr>${staff ? html`<td>${s.rider.name}</td>` : ''}<td class="nowrap">${fmtDateTime(s.startsAt)}</td><td class="nowrap">${fmtDateTime(s.endsAt)}</td>
       <td class="nowrap">${dur(s.minutes * 60e3)}</td><td class="nowrap muted">${dur(s.plannedMinutes * 60e3)}</td>
       <td class="nowrap">${s.overtimeMinutes ? html`${dur(s.overtimeMinutes * 60e3)}${s.unapprovedOvertimeMinutes ? html` <span class="badge s-failed">${dur(s.unapprovedOvertimeMinutes * 60e3)} not approved</span>` : html` <span class="badge s-delivered">approved</span>`}` : html`<span class="muted">—</span>`}</td></tr>`)}
-    </tbody></table></div>` : html`<div class="card-body muted">No completed shifts in the last 7 days.</div>`;
+    </tbody></table></div>` : html`<div class="card-body muted">None</div>`;
 
   const otStatus = { pending: ['s-pending', 'Waiting'], approved: ['s-delivered', 'Approved'], rejected: ['s-failed', 'Rejected'] };
   const approvals = () => (pendingOt.length ? html`<section class="card" style="margin-top:20px">
-    <div class="card-head"><div><h2>${ic('clock', 'sm')} Overtime waiting for a decision</h2><p>Riders asking to work past their standard shift</p></div><span class="badge s-pending">${pendingOt.length}</span></div>
+    <div class="card-head"><h2>${ic('clock', 'sm')} Overtime requests</h2><span class="badge s-pending">${pendingOt.length}</span></div>
     <div class="list">${pendingOt.map((o) => html`<div class="list-item">${avatar(o.rider.name, 'sm')}
       <div class="grow"><b>${o.rider.name}</b> · ${o.minutes} min${o.requestedByRider ? '' : html` <span class="badge b-outline">offered by ${o.requestedBy}</span>`}<div class="req-sub">${o.reason || 'No reason given'} · ${fmtDateTime(o.createdAt)}</div></div>
       ${o.requestedByRider && writer ? html`<button class="btn sm" data-decide="${o.id}:0">Reject</button><button class="btn sm primary" data-decide="${o.id}:1">Approve</button>` : html`<span class="badge s-pending">Rider to accept</span>`}
@@ -98,7 +112,7 @@ export async function render(el, ctx) {
         <div class="row between"><span>Worked <b>${dur(sh.workedMinutes * 60e3)}</b></span><span class="muted">${sh.remainingMinutes >= 0 ? `${dur(sh.remainingMinutes * 60e3)} left` : `${dur(-sh.remainingMinutes * 60e3)} over`}</span></div>
         ${offers.map((o) => html`<div class="alert info">${ic('clock', 'sm')}<span class="grow"><b>${o.requestedBy}</b> authorised ${o.minutes} min overtime${o.reason ? `: ${o.reason}` : ''}.</span>
           <button class="btn sm" data-decide="${o.id}:0">Decline</button><button class="btn sm primary" data-decide="${o.id}:1">Accept</button></div>`)}
-        ${waiting ? html`<div class="alert warn">${ic('clock', 'sm')}<span>You asked for ${waiting.minutes} min overtime. Waiting for dispatch.</span></div>`
+        ${waiting ? html`<div class="alert warn">${ic('clock', 'sm')}<span>${waiting.minutes} min overtime requested</span></div>`
           : html`<form class="row wrap" id="ot-form" style="gap:8px;align-items:flex-end">
             <div class="field" style="min-width:140px"><label for="ot-m">Request overtime</label><select class="input" id="ot-m" name="minutes">${[30, 60, 90, 120, 180, 240].filter((m) => m <= sh.overtimeMaxMinutes).map((m) => html`<option value="${m}">${dur(m * 60e3)}</option>`)}</select></div>
             <div class="field grow"><label for="ot-r">Reason</label><input class="input" id="ot-r" name="reason" maxlength="300" placeholder="e.g. Finishing the Finance run"></div>
@@ -113,7 +127,7 @@ export async function render(el, ctx) {
     if (staff) {
       el.innerHTML = String(html`
         <div class="page-head">
-          <div><h1>Shifts</h1><p>${writer ? 'Switch riders on and off shift. ' : ''}Riders on shift show as available on the dispatch board and share their live GPS position.</p></div>
+          <div><h1>Shifts</h1></div>
           <div class="row wrap">${writer ? '' : readOnlyChip()}<a class="btn" href="#/live">${ic('gps', 'sm')} Live map</a></div>
         </div>
         <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
@@ -121,28 +135,33 @@ export async function render(el, ctx) {
           <div class="card stat"><div class="k"><span class="dot s-pending">${ic('bike', 'sm')}</span>Off shift</div><div class="v">${riders.length - on.length}</div></div>
           <div class="card stat"><div class="k"><span class="dot s-collected">${ic('clock', 'sm')}</span>Rider hours today</div><div class="v">${(totalToday / 3600e3).toFixed(1)}<small>h</small></div></div>
         </div>
-        ${riders.length ? html`<div class="shift-grid">${riders.map(card)}</div>` : html`<div class="card">${empty('bike', 'No riders yet', 'Add rider accounts under Manage accounts.')}</div>`}
+        ${riders.length ? html`<div class="shift-grid">${riders.map(card)}</div>` : html`<div class="card">${empty('bike', 'No riders yet')}</div>`}
         ${approvals()}
         <section class="card" style="margin-top:20px">
-          <div class="card-head"><div><h2>Shift log</h2><p>Completed shifts in the last 7 days</p></div>${exportBtn()}</div>
-          ${logTable()}
+          <div class="card-head"><h2>Shift log</h2>${exportBtn()}</div>
+          <form class="log-filter" id="log-filter" novalidate>
+            <div class="field"><label for="lf-from">From</label><input class="input" type="date" id="lf-from" name="from" value="${logFrom}" max="${logTo}"></div>
+            <div class="field"><label for="lf-to">To</label><input class="input" type="date" id="lf-to" name="to" value="${logTo}" min="${logFrom}" max="${dayInput(Date.now())}"></div>
+            <div class="search">${ic('search', 'sm')}<input id="lf-q" placeholder="Search rider…" value="${logQ}" aria-label="Search rider"></div>
+          </form>
+          <div id="log-table">${logTable()}</div>
         </section>`);
     } else {
       const rd = riders[0];
       el.innerHTML = String(html`
-        <div class="page-head"><div><h1>My shift</h1><p>Switch on when you start work. While you're on shift, dispatch can see your live location.</p></div></div>
+        <div class="page-head"><div><h1>My shift</h1></div></div>
         <section class="card shift-hero ${rd.onShift ? 'is-on' : ''}">
           <div class="stack" style="align-items:center;text-align:center">
             ${toggle(rd, true)}
             <div><h2>${rd.onShift ? 'You are on shift' : 'You are off shift'}</h2>
-              <p class="muted">${rd.onShift ? `Since ${fmtTime(rd.onShiftSince)} · ${dur(Date.now() - new Date(rd.onShiftSince))}` : 'Dispatch will not assign you new work until you switch on.'}</p></div>
+              <p class="muted">${rd.onShift ? `Since ${fmtTime(rd.onShiftSince)} · ${dur(Date.now() - new Date(rd.onShiftSince))}` : 'Switch on to get work'}</p></div>
             <div class="loc-status" id="loc"></div>
             <span class="muted" style="font-size:13px">Worked today: <b>${dur(todayMs(rd))}</b></span>
           </div>
         </section>
         ${myShiftCard()}
         <section class="card" style="margin-top:20px">
-          <div class="card-head"><div><h2>My recent shifts</h2><p>Last 7 days</p></div>${exportBtn()}</div>
+          <div class="card-head"><h2>Past 7 days</h2>${exportBtn()}</div>
           ${logTable()}
         </section>`);
       trackerOff();
@@ -150,6 +169,21 @@ export async function render(el, ctx) {
         const box = el.querySelector('#loc');
         if (box) box.innerHTML = String(html`<span class="loc ${t.status}">${ic(t.status === 'live' ? 'gps' : 'gpsOff', 'sm')}${t.message}</span>`);
       });
+    }
+    const lf = el.querySelector('#log-filter');
+    if (lf) {
+      lf.addEventListener('submit', (e) => e.preventDefault());
+      lf.addEventListener('change', async (e) => {
+        if (!['from', 'to'].includes(e.target.name)) return;
+        const f = lf.from.value, t = lf.to.value;
+        if (!f || !t) return;
+        if (f > t) { toast('Start date is after the end date.', 'warn'); return; }
+        logFrom = f; logTo = t;
+        await loadLog();
+        if (ctx.isCurrent()) paint();
+      });
+      const qi = el.querySelector('#lf-q');
+      qi.addEventListener('input', () => { logQ = qi.value.trim(); el.querySelector('#log-table').innerHTML = String(logTable()); });
     }
     el.querySelector('[data-export]')?.addEventListener('click', () => {
       if (!done().length) { toast('No shifts to export yet.', 'warn'); return; }
@@ -184,7 +218,7 @@ export async function render(el, ctx) {
     el.querySelectorAll('[data-offer]').forEach((b) => b.addEventListener('click', async () => {
       const rd = riders.find((r) => r.id === +b.dataset.offer);
       const data = await openModal({
-        title: `Authorise overtime for ${rd.name}`, subtitle: 'The rider is asked to accept. Approved overtime is shown on shift reports.', iconName: 'clock',
+        title: `Authorise overtime for ${rd.name}`, subtitle: 'Rider must accept', iconName: 'clock',
         body: html`<div class="field"><label for="of-m">Overtime</label><select class="input" id="of-m" name="minutes">${[30, 60, 90, 120, 180, 240].map((m) => html`<option value="${m}">${dur(m * 60e3)}</option>`)}</select></div>
           <div class="field"><label for="of-r">Reason</label><input class="input" id="of-r" name="reason" maxlength="300" placeholder="e.g. Late Finance pickup at 6pm"></div>`,
         actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('send', 'sm')} Offer</button>`,
@@ -204,5 +238,5 @@ export async function render(el, ctx) {
   };
   paint();
   ctx.onLive(async () => { try { await load(); paint(); } catch {} }, ['shifts', 'riders']);
-  ctx.poll(async () => { if (!document.querySelector('.modal-back') && !el.querySelector('#ot-form:focus-within')) { try { await load(); paint(); } catch {} } }, 30000);
+  ctx.poll(async () => { if (!document.querySelector('.modal-back') && !el.querySelector('#ot-form:focus-within, #log-filter:focus-within')) { try { await load(); paint(); } catch {} } }, 30000);
 }

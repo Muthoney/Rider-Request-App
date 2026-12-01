@@ -3,7 +3,7 @@
 // that is not seen in time is sent by SMS by the server, so seen-marking only happens when the app is visible.
 import { api } from './api.js';
 import { toast } from './ui.js';
-import { localNotify, vibrate } from './native.js';
+import { localNotify, vibrate, isPushActive } from './native.js';
 
 const subs = new Set();
 const unreadSubs = new Set();
@@ -33,7 +33,7 @@ function connect() {
     toast(`${n.title}${n.body ? ` — ${n.body}` : ''}`, n.critical ? 'warn' : 'ok');
     if (n.critical) vibrate([200, 100, 200]);
     if (visible) markSeen([n.id]);
-    else localNotify({ id: n.id, title: n.title, body: n.body });
+    else if (!isPushActive()) localNotify({ id: n.id, title: n.title, body: n.body }); // with push, Firebase shows it
     dispatch('notification', n);
   });
   es.addEventListener('error', () => {

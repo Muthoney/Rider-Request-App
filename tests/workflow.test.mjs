@@ -2,7 +2,7 @@
 // with email → WhatsApp → SMS fallback, and electric motorcycles in fuel & quotes.
 import { test, before, after, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, client, sampleRequest, PASSWORD, PNG, proof } from './helpers.mjs';
+import { startServer, client, sampleRequest, PASSWORD, PNG, proof, building } from './helpers.mjs';
 import { quote, FUEL_DEFAULTS, energyFor } from '../dist/js/fuel.js';
 import { smtpSend } from '../server/integrations.mjs';
 import net from 'node:net';
@@ -269,7 +269,7 @@ describe('electric motorcycles in fuel and quotes', () => {
     assert.equal(q.data.compare.vehicle, 'petrol');
 
     clearQueue();
-    const req = await createRequest({ dropoffs: [{ address: 'Upper Hill Chambers', lat: -1.2992, lng: 36.8137 }] });
+    const req = await createRequest({ dropoffs: [{ address: 'Upper Hill Chambers', lat: -1.2992, lng: 36.8137, details: building() }] });
     await d.post(`/api/requests/${req.id}/assign`, { version: req.version, riderId: s.ids['rider.ev@w.test'] });
     await s.idle();
     const fuel = (await d.get(`/api/requests/${req.id}`)).data.fuel;
@@ -283,7 +283,7 @@ describe('several pickups on one request', () => {
   test('each pickup is collected separately; the request is in transit once all are collected', async () => {
     clearQueue();
     const c = await as('req@w.test');
-    const extraPickups = [{ address: 'Print House, Industrial Area', contactName: 'Print desk' }, { address: 'Sarit Centre, Westlands', lat: -1.2614, lng: 36.8026 }];
+    const extraPickups = [{ address: 'Print House, Industrial Area', contactName: 'Print desk', details: building() }, { address: 'Sarit Centre, Westlands', lat: -1.2614, lng: 36.8026, details: building() }];
     assert.equal((await c.post('/api/requests', sampleRequest({ extraPickups: [{ address: '' }] }))).status, 400);
     assert.equal((await c.post('/api/requests', sampleRequest({ extraPickups: Array(5).fill({ address: 'X' }) }))).status, 400);
     const made = await c.post('/api/requests', sampleRequest({ extraPickups }));

@@ -406,6 +406,16 @@ function migrate(db) {
   // v2 — rider availability: a break the rider takes, and when the rider's app was last heard from.
   add('users', 'break_since', 'TEXT');
   add('users', 'last_seen_at', 'TEXT');
+  // Rider's motorcycle in the garage or at a service: unavailable for jobs until they mark themselves back.
+  // Kept across clock-out, because a repair can take more than a shift.
+  add('users', 'service_since', 'TEXT');
+  add('users', 'service_reason', 'TEXT');
+  add('users', 'service_note', 'TEXT');
+  add('users', 'service_until', 'TEXT');
+  // Google road distance for the request's stops, cached; route_key is the stop coordinates it was computed for.
+  add('requests', 'route_key', 'TEXT');
+  add('requests', 'route_km', 'REAL');
+  add('requests', 'route_minutes', 'REAL');
   // v2 — notification preferences: SMS for 'critical' events (default), 'all' events, or 'off'.
   add('users', 'sms_pref', "TEXT NOT NULL DEFAULT 'critical'");
   // v2 — structured location details (building, floor, unit, gate, landmark) as JSON per stop.

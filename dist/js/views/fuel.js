@@ -55,13 +55,13 @@ export async function render(el, ctx) {
     const evRiders = report.riders.filter((r) => r.vehicle === 'electric').length;
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Fuel &amp; quotes</h1><p>Energy use from riders' GPS tracks, for petrol and electric motorcycles, trip costs, and a quote calculator.</p></div>
+        <div><h1>Fuel &amp; quotes</h1></div>
         <div class="row wrap">
           ${canEdit ? '' : readOnlyChip()}
           <div class="seg" role="group" aria-label="Period">${[7, 30, 90].map((d) => html`<button data-days="${d}" class="${days === d ? 'on' : ''}">${d} days</button>`)}</div>
         </div>
       </div>
-      ${stale ? html`<div class="alert warn" style="margin-bottom:16px">${ic('alert', 'sm')}<span>EPRA has published new pump prices since ${new Date(s.fuelPriceUpdatedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}. ${canEdit ? 'Update the fuel price below so quotes stay accurate.' : 'Ask a dispatcher or administrator to update the fuel price.'}</span></div>` : ''}
+      ${stale ? html`<div class="alert warn" style="margin-bottom:16px">${ic('alert', 'sm')}<span>EPRA has published new pump prices since ${new Date(s.fuelPriceUpdatedAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}. ${canEdit ? 'Update below.' : ''}</span></div>` : ''}
       <div class="stats">
         <div class="card stat hero"><div class="k"><span class="dot">${ic('fuel', 'sm')}</span>${s.fuelType === 'diesel' ? 'Diesel' : 'Super petrol'} · Nairobi</div><div class="v">${s.fuelPrice}<small>KES/L</small></div>
           <div class="s">${ic('zap', 'sm')} Electricity KES ${s.electricityPrice}/kWh · next EPRA review ${nextReview(s.fuelPriceUpdatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}</div></div>
@@ -75,7 +75,7 @@ export async function render(el, ctx) {
 
       <div class="grid g-2" style="align-items:start">
         <section class="card">
-          <div class="card-head"><span class="section-title"><span class="si">${ic('calc', 'sm')}</span><div><h2>Quote calculator</h2><p>Base fee + energy + rider time</p></div></span></div>
+          <div class="card-head"><span class="section-title"><span class="si">${ic('calc', 'sm')}</span><h2>Quote calculator</h2></span></div>
           <form class="card-body stack" id="calc" novalidate>
             <div class="seg vehicle-seg" role="radiogroup" aria-label="Motorcycle">
               <label><input type="radio" name="vehicle" value="petrol" ${vehicle === 'petrol' ? 'checked' : ''}>${ic('fuel', 'sm')} Petrol</label>
@@ -94,14 +94,14 @@ export async function render(el, ctx) {
               <div class="field"><label for="qt">To</label><input class="input" id="qt" name="to" placeholder="e.g. Industrial Area, Enterprise Road"></div>
               <div class="field"><label for="qm2">Time taken (minutes) <span class="muted">(optional, estimated if blank)</span></label><input class="input" id="qm2" name="minutes2" type="number" min="0" max="1440" inputmode="numeric"></div>
               <button type="submit" class="btn" data-busy=" Calculating…">${ic('calc', 'sm')} Calculate quote</button>
-              <p class="faint" style="font-size:12px">Places must be in Kenya. Uses Google road distance when configured, otherwise a straight-line estimate × ${s.roadFactor}.</p>
+              <p class="faint" style="font-size:12px">Kenya only</p>
             </div>
             <div id="qout"></div>
           </form>
         </section>
 
         <section class="card">
-          <div class="card-head"><span class="section-title"><span class="si">${ic('fuel', 'sm')}</span><div><h2>Pricing</h2><p>${canEdit ? 'Update the pump price when EPRA publishes new prices (the 14th of each month)' : 'Set by dispatchers and administrators'}</p></div></span></div>
+          <div class="card-head"><span class="section-title"><span class="si">${ic('fuel', 'sm')}</span><h2>Pricing</h2></span></div>
           <form class="card-body stack" id="settings" novalidate>
             <fieldset class="price-group"><legend>${ic('fuel', 'sm')} Petrol motorcycles</legend>
               <div class="form-grid">
@@ -115,43 +115,43 @@ export async function render(el, ctx) {
             <fieldset class="price-group ev"><legend>${ic('zap', 'sm')} Electric motorcycles</legend>
               <div class="form-grid">
                 <div class="field"><label for="fe">Electricity (KES per kWh)</label><input class="input" id="fe" name="electricityPrice" type="number" step="0.1" min="1" max="500" value="${s.electricityPrice}" ${canEdit ? '' : 'disabled'}>
-                  <span class="hint">Your charging tariff, or for battery swaps: swap price ÷ battery kWh</span></div>
+                  <span class="hint">Swaps: price ÷ battery kWh</span></div>
                 <div class="field"><label for="fkw">Efficiency (km per kWh)</label><input class="input" id="fkw" name="kmPerKwh" type="number" step="0.5" min="5" max="200" value="${s.kmPerKwh}" ${canEdit ? '' : 'disabled'}>
-                  <span class="hint">Range on a full battery ÷ battery size</span></div>
+                  <span class="hint">Range ÷ battery size</span></div>
               </div>
             </fieldset>
             <div class="form-grid">
               <div class="field"><label for="fv">Quotes assume</label><select class="input" id="fv" name="defaultVehicle" ${canEdit ? '' : 'disabled'}>
                 ${Object.entries(VEHICLE_LABEL).map(([k, l]) => html`<option value="${k}" ${s.defaultVehicle === k ? 'selected' : ''}>${l}</option>`)}</select>
-                <span class="hint">Until a rider is assigned; then the rider's own vehicle is used</span></div>
+                <span class="hint">Before assignment</span></div>
               <div class="field"><label for="fr">Rider time (KES per hour)</label><input class="input" id="fr" name="timeRatePerHour" type="number" step="1" min="0" value="${s.timeRatePerHour}" ${canEdit ? '' : 'disabled'}></div>
               <div class="field"><label for="fb">Base fee per trip (KES)</label><input class="input" id="fb" name="baseFee" type="number" step="1" min="0" value="${s.baseFee}" ${canEdit ? '' : 'disabled'}></div>
-              <div class="field"><label for="fo">Road factor</label><input class="input" id="fo" name="roadFactor" type="number" step="0.05" min="1" max="3" value="${s.roadFactor}" ${canEdit ? '' : 'disabled'}><span class="hint">Straight-line distance × this ≈ road distance</span></div>
+              <div class="field"><label for="fo">Road factor</label><input class="input" id="fo" name="roadFactor" type="number" step="0.05" min="1" max="3" value="${s.roadFactor}" ${canEdit ? '' : 'disabled'}><span class="hint">Straight line × this ≈ by road</span></div>
             </div>
             <p class="error-text" id="serr" hidden></p>
             ${canEdit ? html`<div><button class="btn primary" type="submit" data-busy=" Saving…">${ic('check', 'sm')} Save pricing</button></div>` : ''}
-            <p class="faint" style="font-size:12px">${s.isDefault ? 'Using built-in defaults: ' : ''}EPRA maximum pump price for Super Petrol in Nairobi was KES 226.96/L for 15 Oct – 14 Nov 2026. Check epra.go.ke for the current figure. The electricity default is a placeholder: set your own tariff. Each rider's vehicle is set under Manage accounts.</p>
+            <p class="faint" style="font-size:12px">${s.isDefault ? 'Defaults in use · ' : ''}Check epra.go.ke for current pump prices.</p>
           </form>
         </section>
       </div>
 
       <section class="card" style="margin-top:20px">
-        <div class="card-head"><div><h2>Energy by rider</h2><p>Distance from each rider's GPS track over the last ${days} days, costed for their vehicle</p></div>${report.riders.length ? exportBtn('data-export-riders') : ''}</div>
+        <div class="card-head"><h2>Energy by rider</h2>${report.riders.length ? exportBtn('data-export-riders') : ''}</div>
         ${report.riders.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>Rider</th><th class="hide-sm">Vehicle</th><th class="num">Shift hours</th><th class="num">GPS km</th><th class="num">Energy</th><th class="num">Cost</th><th class="num">Deliveries</th><th class="num hide-sm">Quoted</th></tr></thead><tbody>
           ${report.riders.map((r) => html`<tr><td><b>${r.name}</b></td><td class="hide-sm">${r.vehicle === 'electric' ? vehicleBadge('electric') : html`<span class="badge b-outline">${ic('fuel')}Petrol</span>`}</td>
             <td class="num">${r.shiftHours}</td><td class="num">${r.gpsKm}</td><td class="num nowrap">${r.energy} ${r.unit}</td><td class="num">${kes(r.fuelCost)}</td><td class="num">${r.deliveries}</td><td class="num hide-sm">${kes(r.quoted)}</td></tr>`)}
-        </tbody></table></div>` : empty('gpsOff', 'No rider activity yet', 'Distance appears here once riders go on shift and share their location.')}
+        </tbody></table></div>` : empty('gpsOff', 'No GPS tracks yet')}
       </section>
 
       <section class="card" style="margin-top:20px">
-        <div class="card-head"><div><h2>Delivered trips</h2><p>Distance from GPS where the rider shared location, otherwise estimated from the route</p></div>${report.trips.length ? exportBtn('data-export-trips') : ''}</div>
+        <div class="card-head"><h2>Trips</h2>${report.trips.length ? exportBtn('data-export-trips') : ''}</div>
         ${report.trips.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>Request</th><th class="hide-sm">Rider</th><th class="num">Distance</th><th class="num">Time</th><th class="num">Energy</th><th class="num">Quote</th><th class="hide-sm">Delivered</th></tr></thead><tbody>
           ${report.trips.map((x) => html`<tr>
             <td><a href="#/requests/${x.id}" class="mono">${x.ref}</a> <span class="muted">${x.title}</span></td><td class="hide-sm">${x.rider.name} ${vehicleBadge(x.vehicle)}</td>
             <td class="num nowrap">${x.km} km <span class="badge ${x.source === 'gps' ? 's-delivered' : 'b-outline'}" title="${SOURCE[x.source]}">${x.source === 'gps' ? 'GPS' : '≈'}</span></td>
             <td class="num nowrap">${x.minutes} min</td><td class="num nowrap">${x.energy ?? x.litres} ${x.unit || 'L'} · ${kes(x.fuelCost)}</td><td class="num nowrap"><b>${kes(x.total)}</b></td>
             <td class="hide-sm nowrap muted">${fmtDateTime(x.deliveredAt)}</td></tr>`)}
-        </tbody></table></div>` : empty('package', 'No deliveries in this period', 'Delivered requests appear here with their energy cost and quote.')}
+        </tbody></table></div>` : empty('package', 'None this period')}
       </section>`);
     wire();
   };

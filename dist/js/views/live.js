@@ -10,7 +10,7 @@ import { INCIDENT_TYPES } from '../incident.js';
 
 const STALE_MS = 5 * 60e3;
 const initials = (n) => n.split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase();
-const LEGEND = [['available', 'Available'], ['assigned', 'Assigned'], ['on_delivery', 'On delivery'], ['on_break', 'On break'], ['unresponsive', 'No recent GPS']];
+const LEGEND = [['available', 'Available'], ['assigned', 'Assigned'], ['on_delivery', 'On delivery'], ['on_break', 'On break'], ['in_service', 'In garage'], ['unresponsive', 'No recent GPS']];
 
 export async function render(el, ctx) {
   let data = await api.get('/api/live');
@@ -20,10 +20,10 @@ export async function render(el, ctx) {
 
   el.innerHTML = String(html`
     <div class="page-head">
-      <div><h1>Live map</h1><p>Clocked-in riders, their active jobs and routes, and open emergencies. Updates as riders move.</p></div>
+      <div><h1>Live map</h1></div>
       <div class="row wrap"><span class="muted" id="updated" style="font-size:12.5px"></span><button class="icon-btn" id="refresh" aria-label="Refresh">${ic('refresh')}</button></div>
     </div>
-    ${useGoogle ? '' : html`<div class="alert info" style="margin-bottom:16px">${ic('pin', 'sm')}<span>Google Maps isn't configured, so positions are drawn on an illustrative map. Set <code>GOOGLE_MAPS_BROWSER_KEY</code> on the server to show the real map, routes and traffic-aware times.</span></div>`}
+    ${useGoogle ? '' : html`<div class="alert info" style="margin-bottom:16px">${ic('pin', 'sm')}<span>Illustrative map · set <code>GOOGLE_MAPS_BROWSER_KEY</code> for Google Maps</span></div>`}
     <div class="legend">${LEGEND.map(([k, l]) => html`<span><i style="background:${AVAIL_COLORS[k]}"></i>${l}</span>`)}<span><i class="sq" style="background:#12a150"></i>Pickup</span><span><i class="sq" style="background:#1f2a4d"></i>Drop-off</span><span><i style="background:#dc2626"></i>Emergency</span></div>
     <div id="inc-strip"></div>
     <div class="live-grid">
@@ -94,7 +94,7 @@ export async function render(el, ctx) {
           ${r.jobs.map((j) => html`<a class="live-job" href="#/requests/${j.id}">${statusBadge(j.status)}${urgentBadge(j.priority)}<span class="mono">${j.ref}</span> <span class="t">${j.next?.address ? `→ ${j.next.address}` : j.title}</span></a>`)}
         </div>
         ${r.phone ? html`<a class="icon-btn" href="${telHref(r.phone)}" aria-label="Call ${r.name}">${ic('phone', 'sm')}</a>` : ''}
-      </div>`)}</div>` : empty('bike', 'No riders', 'Add rider accounts to see them here.'));
+      </div>`)}</div>` : empty('bike', 'No riders'));
     el.querySelectorAll('[data-r]').forEach((row) => {
       const go = () => select(+row.dataset.r);
       row.addEventListener('click', (e) => { if (!e.target.closest('a')) go(); });

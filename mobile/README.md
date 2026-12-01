@@ -22,7 +22,7 @@ mobile network or Wi-Fi. Nothing depends on being on the same network as dispatc
 | Package | `ke.co.lookmedia.riders` |
 | Android | 7.0 (API 24) and newer; targets Android 16 (API 36) |
 | Version | 2.0.0 (versionCode 200) |
-| Default server | `https://ride-request.lookmedia.co.ke` (must equal the server's `APP_ORIGIN`) |
+| Default server | `https://riders.lookmedia.site` (must equal the server's `APP_ORIGIN`) |
 
 ## Install on a phone (internal testing)
 
@@ -47,8 +47,8 @@ Requirements: Node 22+, JDK 21, Android SDK (platform 36, build-tools 36) at `~/
 ```bash
 cd mobile
 npm install
-./build.sh debug   https://ride-request.lookmedia.co.ke   # debug APK
-./build.sh release https://ride-request.lookmedia.co.ke   # signed release APK + AAB
+./build.sh debug   https://riders.lookmedia.site   # debug APK
+./build.sh release https://riders.lookmedia.site   # signed release APK + AAB
 ```
 
 Outputs land in `mobile/dist/`. Release builds accept `https://` only. Debug builds may also use a local
@@ -102,3 +102,19 @@ but iOS pauses GPS in the background). A native iOS build needs a Mac with Xcode
 - `android/app/src/main/AndroidManifest.xml` — permissions: internet, location, foreground service
   (location), camera, notifications, vibrate. Backups of app data are disabled; release builds are HTTPS-only
   (`res/xml/network_security_config.xml`).
+
+## Releasing an update (installed apps upgrade in place)
+
+Screens and forms come from the server, so `deploy/vps/deploy.sh` alone updates them for everyone. A new APK is
+only needed for changes to the app itself (native code, permissions, icon, `capacitor.config.json`, `www/`):
+
+1. Bump `"version"` in `mobile/package.json` (e.g. 2.0.2 → 2.0.3; the version code is derived from it).
+2. `mobile/build.sh release`
+3. `mobile/publish.sh "Short note on what's new"`
+
+`publish.sh` uploads the APK and `/download/latest.json`. When the app opens (or returns to the foreground) it
+compares that with its own version and shows an **Update available** banner; **Update** downloads the APK inside
+the app, checks its SHA-256 and opens Android's "update this app" screen. It installs over the existing app
+(same signing key), keeping sign-in and offline data. The first time, Android asks to allow installs from
+Rider Requests. Apps older than 2.0.2 have no in-app installer; their banner offers the download link instead.
+New installs always use https://riders.lookmedia.site/download/rider-requests.apk.
