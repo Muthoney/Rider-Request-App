@@ -1,7 +1,7 @@
 // Service worker: keeps the app shell available offline.
 // Network first (so a connected phone always runs the latest code), cache as the fallback.
 // API calls are never cached here; the app keeps its own offline copy of data (js/offline.js).
-const CACHE = 'rr-shell-v7';
+const CACHE = 'rr-shell-v8';
 // On a dead connection some phones take 10+ s to fail a request; fall back to the cache well before that.
 const NETWORK_TIMEOUT_MS = 2500;
 const PRECACHE = [

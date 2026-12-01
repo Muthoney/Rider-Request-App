@@ -63,6 +63,10 @@ export async function render(el, ctx) {
   let { activity } = await api.get('/api/activity?limit=300');
   let filter = ctx.query.get('f') || 'all';
   let q = '';
+  // Staff get collapsible day groups: the first day starts open, the rest folded. Remembered per label.
+  const staff = ['admin', 'manager', 'dispatcher'].includes(ctx.user.role);
+  const openDays = new Set();
+  let firstPaint = true;
   const paint = () => {
     const f = FILTERS.find((x) => x[0] === filter);
     const items = activity.filter((a) => (!f[2] || f[2].includes(a.action)) &&
@@ -77,17 +81,26 @@ export async function render(el, ctx) {
       </div>
       <div class="tabs" role="tablist">${FILTERS.map(([k, label, acts]) => html`
         <button role="tab" class="${k === filter ? 'on' : ''}" aria-selected="${k === filter}" data-f="${k}">${label}<span class="n">${activity.filter((a) => !acts || acts.includes(a.action)).length}</span></button>`)}</div>
-      ${items.length ? groupByDay(items).map((g) => html`
-        <section class="card" style="margin-bottom:16px">
-          <div class="card-head"><h3>${g.label}</h3><span class="muted">${g.items.length} event${g.items.length > 1 ? 's' : ''}</span></div>
-          <div class="timeline">${g.items.map((a) => html`
+      ${items.length ? groupByDay(items).map((g, gi) => {
+        if (firstPaint && gi === 0) openDays.add(g.label);
+        const count = html`<span class="muted">${g.items.length} event${g.items.length > 1 ? 's' : ''}</span>`;
+        const head = html`<h3>${g.label}</h3>`;
+        const body = html`<div class="timeline">${g.items.map((a) => html`
             <div class="tl a-${a.action}"><span class="ic">${ic(activityIcon(a.action))}</span>
               <div class="row between" style="align-items:flex-start">
                 <div><div class="msg">${a.message}</div>
                   <div class="when">${new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${timeAgo(a.createdAt)}</div></div>
                 ${a.ref ? html`<a class="btn sm ghost mono" href="#/requests/${a.requestId}">${a.ref}</a>` : ''}
-              </div></div>`)}</div>
-        </section>`) : html`<div class="card">${empty('activity', 'No events')}</div>`}`);
+              </div></div>`)}</div>`;
+        return staff
+          ? html`<section class="card" style="margin-bottom:16px"><details class="card-more" data-day="${g.label}" ${openDays.has(g.label) ? 'open' : ''}>
+              <summary class="card-head">${head}<span class="row" style="gap:12px">${count}${ic('chevronDown', 'sm')}</span></summary>${body}</details></section>`
+          : html`<section class="card" style="margin-bottom:16px"><div class="card-head">${head}${count}</div>${body}</section>`;
+      }) : html`<div class="card">${empty('activity', 'No events')}</div>`}`);
+    firstPaint = false;
+    el.querySelectorAll('details[data-day]').forEach((d) => d.addEventListener('toggle', () => {
+      if (d.open) openDays.add(d.dataset.day); else openDays.delete(d.dataset.day);
+    }));
     el.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; paint(); }));
     el.querySelector('[data-export]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try {

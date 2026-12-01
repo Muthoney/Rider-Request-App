@@ -145,7 +145,7 @@ export async function render(el, ctx) {
         ${isAdmin ? html`<div style="margin-top:12px"><button class="btn primary" type="submit" data-busy=" Saving…">${ic('check', 'sm')} Save operations settings</button></div>` : ''}
       </form>
     </section>` : ''}
-    ${integrationsCard(cfg, u.role === 'admin')}`);
+    ${u.role === 'admin' ? integrationsCard(cfg, true) : ''}`);
   el.querySelectorAll('[name=smsPref]').forEach((r) => r.addEventListener('change', async () => {
     try { await api.patch('/api/me/preferences', { smsPref: r.value }); toast('Notification preference saved'); } catch (err) { toast(err.message, 'err'); }
   }));

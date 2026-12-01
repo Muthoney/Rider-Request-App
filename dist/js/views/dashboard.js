@@ -132,21 +132,19 @@ export async function render(el, ctx) {
       </div>
     </div>
 
-    <section class="cta-hero" aria-label="Book a rider">
+    <section class="cta-hero" aria-label="Request a delivery">
       <div class="cta-copy">
-        <h2>Need something moved?</h2>
+        <h2>Need something delivered?</h2>
+        <p>Add the pickup and drop-offs. A rider takes it from there.</p>
       </div>
       <div class="cta-actions">
         <a class="cta-btn" href="#/requests/new">${ic('plus', 'lg')}<span>Request a delivery</span></a>
-        <a class="cta-ghost" href="#/requests/new?schedule=1">${ic('calendarPlus', 'sm')} Schedule for later</a>
+        <div class="cta-links">
+          <a href="#/requests/new?schedule=1">${ic('calendarPlus', 'sm')} Schedule for later</a>
+          <a href="#/requests/new?import=1">${ic('whatsapp', 'sm')} Import from WhatsApp</a>
+        </div>
       </div>
     </section>
-
-    <a class="wa-banner" href="#/requests/new?import=1">
-      <span class="wa-logo">${ic('whatsapp', 'lg')}</span>
-      <span class="grow"><b>Got it on WhatsApp?</b><span>Paste the message to fill the form.</span></span>
-      <span class="btn sm wa-go">${ic('wand', 'sm')} Import</span>
-    </a>
 
     <div class="stats four">
       <div class="card stat hero">
@@ -258,7 +256,6 @@ export async function render(el, ctx) {
           : empty('checkCircle', 'Queue is clear')}
         </section>
         ${movingCard(moving)}
-        ${chartCard()}
       </div>
 
       <div class="stack">
@@ -274,12 +271,8 @@ export async function render(el, ctx) {
               </div>
             </div>`)}</div>
         </section>
-        ${activityCard()}
       </div>
     </div>`);
-    el.querySelector('.chart').innerHTML = chart(stats.days);
-    wireChart(el, stats.days);
-    wireExport();
   };
   function wireExport() {
     el.querySelector('[data-export-activity]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
