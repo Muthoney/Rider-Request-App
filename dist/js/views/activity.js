@@ -69,7 +69,7 @@ export async function render(el, ctx) {
       (!q || `${a.message} ${a.ref || ''}`.toLowerCase().includes(q.toLowerCase())));
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Activity</h1><p>A complete, append-only history of what happened and who did it.</p></div>
+        <div><h1>Activity</h1></div>
         <div class="row wrap">
           <div class="search" style="width:280px">${ic('search', 'sm')}<input id="aq" placeholder="Filter activity…" value="${q}" aria-label="Filter activity"></div>
           ${exportBtn()}
@@ -87,7 +87,7 @@ export async function render(el, ctx) {
                   <div class="when">${new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${timeAgo(a.createdAt)}</div></div>
                 ${a.ref ? html`<a class="btn sm ghost mono" href="#/requests/${a.requestId}">${a.ref}</a>` : ''}
               </div></div>`)}</div>
-        </section>`) : html`<div class="card">${empty('activity', 'Nothing here', 'No events match this filter.')}</div>`}`);
+        </section>`) : html`<div class="card">${empty('activity', 'No events')}</div>`}`);
     el.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; paint(); }));
     el.querySelector('[data-export]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try {

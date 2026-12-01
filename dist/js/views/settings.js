@@ -62,7 +62,7 @@ function integrationsCard(cfg, isAdmin) {
   };
   const on = all.filter((x) => x.state === 'on').length;
   return html`<section class="card" style="margin-top:20px">
-    <div class="card-head"><div><h2>Integrations</h2><p>${on} connected · ${all.length - on} still to work on. Keys are set on the server (see .env.example).</p></div></div>
+    <div class="card-head"><div><h2>Integrations</h2><p>${on} connected · ${all.length - on} pending</p></div></div>
     <div class="int-grid">
       ${group('on', 'Connected', 'Working now.')}
       ${group('setup', 'Needs setup', 'Built in the app; waiting for keys or an account.')}
@@ -84,7 +84,7 @@ export async function render(el, ctx) {
     <div class="input-suffix"><input class="input" id="ops-${name}" name="${name}" type="number" min="${min}" max="${max}" step="${step}" value="${value}" ${isAdmin ? '' : 'disabled'} inputmode="decimal"><span>${unit}</span></div>
     ${hint ? html`<span class="hint">${hint}</span>` : ''}</div>`;
   el.innerHTML = String(html`
-    <div class="page-head"><div><h1>Settings</h1><p>Your profile, appearance, security and the app's integrations.</p></div></div>
+    <div class="page-head"><div><h1>Settings</h1></div></div>
     <div class="grid g-2" style="align-items:start">
       <div class="stack">
         <section class="card">
@@ -97,17 +97,17 @@ export async function render(el, ctx) {
               <dt>Company</dt><dd>${u.companyName}</dd>
               <dt>Phone</dt><dd>${u.phone || '—'}</dd>
             </dl>
-            <p class="muted" style="font-size:13px">Ask an administrator to change your name, role or designations.</p>
+            
           </div>
         </section>
         ${prefs ? html`<section class="card">
-          <div class="card-head"><div><h2>Notifications</h2><p>Everything appears in the app. SMS is the backup when the app can't reach you.</p></div></div>
+          <div class="card-head"><h2>Notifications</h2></div>
           <div class="card-body stack-sm">
-            ${[['critical', 'Critical only (recommended)', 'Assignments, address changes, cancellations and emergencies, if you have not seen them in the app.'],
-              ['all', 'All updates', 'Also pickup, drop-off and delivery updates, when the app is closed.'],
-              ['off', 'No SMS', 'In-app only. Dispatchers still get emergency SMS.']].map(([k, l, d]) => html`
+            ${[['critical', 'Critical only (recommended)', 'Assignments, changes, cancellations, emergencies'],
+              ['all', 'All updates', 'Plus every status step'],
+              ['off', 'No SMS', 'In-app only']].map(([k, l, d]) => html`
               <label class="choice"><input type="radio" name="smsPref" value="${k}" ${prefs.smsPref === k ? 'checked' : ''}><b>${l}</b><small>${d}</small></label>`)}
-            ${prefs.hasPhone ? '' : html`<div class="alert warn">${ic('phone', 'sm')}<span>Your account has no mobile number, so SMS can't reach you. Ask an administrator to add it.</span></div>`}
+            ${prefs.hasPhone ? '' : html`<div class="alert warn">${ic('phone', 'sm')}<span>No mobile number on file.</span></div>`}
           </div>
         </section>` : ''}
         <section class="card">
@@ -121,7 +121,7 @@ export async function render(el, ctx) {
         </section>
       </div>
       <section class="card">
-        <div class="card-head"><div><h2>Change password</h2><p>You'll stay signed in here; other sessions are signed out.</p></div></div>
+        <div class="card-head"><h2>Change password</h2></div>
         <form class="card-body stack" id="pw" novalidate>
           <div class="alert err" id="pwerr" hidden role="alert"></div>
           ${passwordFields('s-')}
@@ -130,7 +130,7 @@ export async function render(el, ctx) {
       </section>
     </div>
     ${o ? html`<section class="card" style="margin-top:20px">
-      <div class="card-head"><div><h2>Operations</h2><p>${isAdmin ? 'Rider availability, shift length and notification rules for your company.' : 'Set by an administrator.'}</p></div></div>
+      <div class="card-head"><h2>Operations</h2></div>
       <form class="card-body" id="ops-form" novalidate>
         <div class="form-grid three">
           ${num('maxActiveJobs', 'Active jobs per rider', o.maxActiveJobs, 1, 10, 1, 'jobs', 'More needs an authorised override.')}
@@ -139,7 +139,7 @@ export async function render(el, ctx) {
           ${num('shiftHours', 'Standard shift', o.shiftHours, 1, 16, 0.5, 'hours', 'Time past this is overtime.')}
           ${num('overtimeMaxHours', 'Most overtime per shift', o.overtimeMaxHours, 0.5, 8, 0.5, 'hours')}
           ${num('smsFallbackSeconds', 'SMS fallback after', o.smsFallbackSeconds, 30, 900, 10, 'sec', 'Unseen critical notifications are texted after this delay.')}
-          <div class="field"><label for="ops-dp">Dispatch phone</label><input class="input" id="ops-dp" name="dispatchPhone" type="tel" value="${o.dispatchPhone || ''}" ${isAdmin ? '' : 'disabled'} placeholder="+254 7…"><span class="hint">Shown to riders and requesters on active deliveries.</span></div>
+          <div class="field"><label for="ops-dp">Dispatch phone</label><input class="input" id="ops-dp" name="dispatchPhone" type="tel" value="${o.dispatchPhone || ''}" ${isAdmin ? '' : 'disabled'} placeholder="+254 7…"></div>
           <div class="field"><span class="label">Recipients</span><label class="switch"><input type="checkbox" name="smsRecipients" ${o.smsRecipients ? 'checked' : ''} ${isAdmin ? '' : 'disabled'}> Text recipients when their delivery is on the way</label></div>
         </div>
         ${isAdmin ? html`<div style="margin-top:12px"><button class="btn primary" type="submit" data-busy=" Saving…">${ic('check', 'sm')} Save operations settings</button></div>` : ''}

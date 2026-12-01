@@ -50,7 +50,7 @@ export async function render(el, ctx) {
     const list = tab === 'current' ? current : past;
     el.innerHTML = String(html`
       <div class="page-head">
-        <div><h1>Runs</h1><p>Group a rider's jobs into one trip and track it from start to finish.</p></div>
+        <div><h1>Runs</h1></div>
         ${staff ? html`<button class="btn primary" id="new-run">${ic('plus', 'sm')} Plan a run</button>` : ctx.user.role === 'manager' ? readOnlyChip() : ''}
       </div>
       <div class="tabs" role="tablist">
@@ -58,7 +58,7 @@ export async function render(el, ctx) {
         <button role="tab" data-t="past" class="${tab === 'past' ? 'on' : ''}">Finished<span class="n">${past.length}</span></button>
       </div>
       ${list.length ? html`<div class="grid g-2">${list.map(runCard)}</div>`
-        : html`<div class="card">${empty('route', tab === 'current' ? 'No runs planned' : 'No finished runs', staff ? 'Plan a run to batch several assigned jobs for one rider.' : 'Runs your dispatcher plans for you appear here.',
+        : html`<div class="card">${empty('route', tab === 'current' ? 'No runs planned' : 'No finished runs',
           staff && tab === 'current' ? html`<button class="btn primary" data-new>${ic('plus', 'sm')} Plan a run</button>` : '')}</div>`}`);
     el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.t; paint(); }));
     el.querySelectorAll('#new-run, [data-new]').forEach((b) => b.addEventListener('click', planRun));
@@ -81,7 +81,7 @@ export async function render(el, ctx) {
     const riders = stats.riders.filter((rd) => eligible.some((r) => r.rider.id === rd.id));
     if (!riders.length) { toast('No assigned jobs are free to group. Assign requests on the dispatch board first.', 'warn'); return; }
     const res = await openModal({
-      title: 'Plan a run', subtitle: 'Pick a rider, then the jobs to batch together.', iconName: 'route', wide: true,
+      title: 'Plan a run', subtitle: '', iconName: 'route', wide: true,
       body: html`
         <div class="field"><label for="rr">Rider</label>
           <select class="input" id="rr" name="riderId">${riders.map((rd) => html`<option value="${rd.id}">${rd.name}${rd.onShift ? ' · on shift' : ''}</option>`)}</select></div>
