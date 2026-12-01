@@ -63,8 +63,7 @@ export async function render(el, ctx) {
   let { activity } = await api.get('/api/activity?limit=300');
   let filter = ctx.query.get('f') || 'all';
   let q = '';
-  // Staff get collapsible day groups: the first day starts open, the rest folded. Remembered per label.
-  const staff = ['admin', 'manager', 'dispatcher'].includes(ctx.user.role);
+  // Collapsible day groups: the first day starts open, the rest folded. Remembered per label.
   const openDays = new Set();
   let firstPaint = true;
   const paint = () => {
@@ -92,10 +91,8 @@ export async function render(el, ctx) {
                   <div class="when">${new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${timeAgo(a.createdAt)}</div></div>
                 ${a.ref ? html`<a class="btn sm ghost mono" href="#/requests/${a.requestId}">${a.ref}</a>` : ''}
               </div></div>`)}</div>`;
-        return staff
-          ? html`<section class="card" style="margin-bottom:16px"><details class="card-more" data-day="${g.label}" ${openDays.has(g.label) ? 'open' : ''}>
-              <summary class="card-head">${head}<span class="row" style="gap:12px">${count}${ic('chevronDown', 'sm')}</span></summary>${body}</details></section>`
-          : html`<section class="card" style="margin-bottom:16px"><div class="card-head">${head}${count}</div>${body}</section>`;
+        return html`<section class="card" style="margin-bottom:16px"><details class="card-more" data-day="${g.label}" ${openDays.has(g.label) ? 'open' : ''}>
+              <summary class="card-head">${head}<span class="row" style="gap:12px">${count}${ic('chevronDown', 'sm')}</span></summary>${body}</details></section>`;
       }) : html`<div class="card">${empty('activity', 'No events')}</div>`}`);
     firstPaint = false;
     el.querySelectorAll('details[data-day]').forEach((d) => d.addEventListener('toggle', () => {
