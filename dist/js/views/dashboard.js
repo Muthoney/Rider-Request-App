@@ -1,74 +1,18 @@
 import { api } from '../api.js';
 import {
   html, ic, statusBadge, categoryBadge, urgentBadge, avatar, timeAgo, fmtDateTime, greeting, firstName, empty, routeMini, tagBadges,
-  canRequest, readOnlyChip, isUpcoming, scheduleBadge, exportBtn, busy, toast,
+  canRequest, readOnlyChip, isUpcoming, scheduleBadge,
 } from '../ui.js';
-import { activityIcon, exportActivity } from './activity.js';
 
 const STAFF = ['admin', 'manager', 'dispatcher'];
-
-function chart(days) {
-  const W = 560, H = 210, L = 30, B = 26, T = 12;
-  const max = Math.max(4, ...days.flatMap((d) => [d.created, d.delivered]));
-  const step = Math.ceil(max / 4);
-  const top = step * 4;
-  const plotW = W - L - 6, plotH = H - B - T;
-  const colW = plotW / days.length;
-  const barW = Math.min(16, colW / 3.2);
-  const y = (v) => T + plotH - (v / top) * plotH;
-  const grid = [0, 1, 2, 3, 4].map((i) => {
-    const v = i * step;
-    return `<line class="grid-line" x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}"/><text class="axis-label" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  }).join('');
-  const bar = (x, v, cls) => {
-    if (!v) return '';
-    const h = Math.max(2, plotH * (v / top));
-    const r = Math.min(4, h / 2);
-    const yb = T + plotH, yt = yb - h;
-    return `<path class="${cls}" d="M${x} ${yb} V${yt + r} Q${x} ${yt} ${x + r} ${yt} H${x + barW - r} Q${x + barW} ${yt} ${x + barW} ${yt + r} V${yb} Z"/>`;
-  };
-  const cols = days.map((d, i) => {
-    const cx = L + colW * i + colW / 2;
-    const label = new Date(d.date).toLocaleDateString([], { weekday: 'short' });
-    return `<g class="col" data-i="${i}">
-      <rect class="hl" x="${L + colW * i + 2}" y="${T}" width="${colW - 4}" height="${plotH}" rx="8"/>
-      ${bar(cx - barW - 1, d.created, 'bar-1')}${bar(cx + 1, d.delivered, 'bar-2')}
-      <text class="axis-label" x="${cx}" y="${H - 6}" text-anchor="middle">${i === days.length - 1 ? 'Today' : label}</text>
-      <rect class="hit" x="${L + colW * i}" y="0" width="${colW}" height="${H}"/></g>`;
-  }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Requests created and delivered over the last 7 days">${grid}${cols}</svg>`;
-}
-
-function wireChart(root, days) {
-  const box = root.querySelector('.chart');
-  if (!box) return;
-  const tip = document.createElement('div');
-  tip.className = 'tooltip'; tip.hidden = true;
-  box.append(tip);
-  box.querySelectorAll('g.col').forEach((g) => {
-    g.addEventListener('mouseenter', () => {
-      const d = days[+g.dataset.i];
-      const r = g.querySelector('.hit').getBoundingClientRect();
-      const b = box.getBoundingClientRect();
-      tip.innerHTML = String(html`<b>${new Date(d.date).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}</b>
-        <div class="r"><span><i style="background:var(--series-1)"></i>Created</span><b style="margin:0">${d.created}</b></div>
-        <div class="r"><span><i style="background:var(--series-2)"></i>Delivered</span><b style="margin:0">${d.delivered}</b></div>`);
-      tip.style.left = `${r.left - b.left + r.width / 2}px`;
-      tip.style.top = `${30}px`;
-      tip.hidden = false;
-    });
-    g.addEventListener('mouseleave', () => { tip.hidden = true; });
-  });
-}
 
 export async function render(el, ctx) {
   const staff = STAFF.includes(ctx.user.role);
   const load = () => Promise.all([
     api.get('/api/stats'),
     api.get('/api/requests?status=open'),
-    api.get('/api/activity?limit=8'),
   ]);
-  let [stats, { requests }, { activity }] = await load();
+  let [stats, { requests }] = await load();
 
   const queueItem = (r) => html`
     <a class="list-item" href="#/requests/${r.id}">
@@ -79,31 +23,6 @@ export async function render(el, ctx) {
       </div>
       ${ic('chevronRight', 'sm')}
     </a>`;
-
-  const activityCard = () => html`
-    <section class="card">
-      <div class="card-head"><h2>Recent activity</h2>
-        <div class="row" style="gap:6px">${exportBtn('data-export-activity', 'Export')}<a class="btn sm ghost" href="#/activity">All ${ic('chevronRight', 'sm')}</a></div></div>
-      ${activity.length ? html`<div class="timeline">${activity.map((a) => html`
-        <div class="tl a-${a.action}"><span class="ic">${ic(activityIcon(a.action))}</span>
-          <div><div class="msg">${a.message}${a.ref ? html` · <a href="#/requests/${a.requestId}" class="mono">${a.ref}</a>` : ''}</div><div class="when">${timeAgo(a.createdAt)}</div></div></div>`)}</div>`
-      : empty('activity', 'No activity yet')}
-    </section>`;
-
-  const chartCard = () => html`
-    <section class="card">
-      <div class="card-head">
-        <h2>Last 7 days</h2>
-        <div class="legend" aria-hidden="true"><span><i style="background:var(--series-1)"></i>Created</span><span><i style="background:var(--series-2)"></i>Delivered</span></div>
-      </div>
-      <div class="card-body">
-        <div class="chart"></div>
-        <details class="data-table"><summary>Show as table</summary>
-          <table class="table"><thead><tr><th>Day</th><th>Created</th><th>Delivered</th></tr></thead>
-          <tbody>${stats.days.map((d) => html`<tr><td>${new Date(d.date).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</td><td>${d.created}</td><td>${d.delivered}</td></tr>`)}</tbody></table>
-        </details>
-      </div>
-    </section>`;
 
   const movingCard = (moving) => html`
     <section class="card">
@@ -176,7 +95,6 @@ export async function render(el, ctx) {
             : empty('checkCircle', 'All assigned')}
         </section>
         ${movingCard(moving)}
-        ${chartCard()}
       </div>
       <div class="stack">
         <section class="card">
@@ -189,7 +107,6 @@ export async function render(el, ctx) {
             </a>`)}</div>`
           : html`<div class="card-body muted" style="font-size:13px">None booked</div>`}
         </section>
-        ${activityCard()}
       </div>
     </div>`;
   };
@@ -197,9 +114,6 @@ export async function render(el, ctx) {
   const paint = () => {
     if (!staff) {
       el.innerHTML = String(requesterHtml());
-      el.querySelector('.chart').innerHTML = chart(stats.days);
-      wireChart(el, stats.days);
-      wireExport();
       return;
     }
     const s = stats.byStatus;
@@ -274,16 +188,8 @@ export async function render(el, ctx) {
       </div>
     </div>`);
   };
-  function wireExport() {
-    el.querySelector('[data-export-activity]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-      try {
-        const { activity: all } = await api.get('/api/activity?limit=5000');
-        exportActivity(all, 'activity');
-      } catch (err) { toast(err.message, 'err'); }
-    }));
-  }
   paint();
   ctx.poll(async () => {
-    try { [stats, { requests }, { activity }] = await load(); if (ctx.isCurrent()) { paint(); ctx.refreshBadges(); } } catch {}
+    try { [stats, { requests }] = await load(); if (ctx.isCurrent()) { paint(); ctx.refreshBadges(); } } catch {}
   }, 30000);
 }
