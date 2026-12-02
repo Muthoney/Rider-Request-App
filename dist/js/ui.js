@@ -86,6 +86,10 @@ export function timeAgo(iso) {
   return fut ? `in ${v}` : `${v} ago`;
 }
 export const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+/** Full date and time, e.g. "Tue, 2 Dec 2026, 09:14". */
+export const fmtFull = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+/** Full date, e.g. "Tuesday, 2 December 2026". */
+export const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '');
 export function fmtDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso); const today = new Date();

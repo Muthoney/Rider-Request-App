@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import {
-  html, ic, raw, statusBadge, categoryBadge, urgentBadge, avatar, timeAgo, fmtDateTime, fmtTime, HANDLING, CATEGORY,
+  html, ic, raw, statusBadge, categoryBadge, urgentBadge, avatar, timeAgo, fmtDateTime, fmtFull, fmtTime, HANDLING, CATEGORY,
   openModal, toast, busy, telHref, mapsHref, canWrite, readOnlyChip, isUpcoming, exportBtn, vehicleBadge,
 } from '../ui.js';
 import { photoField, wirePhoto, signatureField, wireSignature } from '../capture.js';
@@ -432,7 +432,7 @@ export async function render(el, ctx) {
           <div class="card-head"><h3>History</h3><div class="row" style="gap:6px"><span class="muted">${activity.length}</span>${exportBtn('data-export-history', 'Export')}</div></div>
           <div class="timeline">${activity.map((a) => html`
             <div class="tl a-${a.action}"><span class="ic">${ic(activityIcon(a.action))}</span>
-              <div><div class="msg">${a.message}</div><div class="when">${fmtDateTime(a.createdAt)}</div></div></div>`)}</div>
+              <div><div class="msg">${a.message}</div><div class="when">${fmtFull(a.createdAt)}</div></div></div>`)}</div>
         </section>
       </aside>
     </div>`);

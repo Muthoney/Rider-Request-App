@@ -393,3 +393,23 @@ test('password policy: minimum is 5 characters', async () => {
   assert.ok(passwordProblems('Ab1!').includes('Use at least 5 characters.'));
   assert.deepEqual(passwordProblems('Ab1!x'), []);
 });
+
+test('activity can be filtered by a date range', async () => {
+  const d = client(s.base);
+  await d.login('dispatch@alpha.test');
+  const req = client(s.base);
+  await req.login('req.one@alpha.test');
+  assert.equal((await req.post('/api/requests', sampleRequest())).status, 200);
+  const day = 864e5;
+  const q = (from, to) => d.get(`/api/activity?limit=5000&from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`);
+  const now = Date.now();
+  const inRange = await q(now - day, now + day);
+  assert.equal(inRange.status, 200);
+  assert.ok(inRange.data.activity.some((a) => a.action === 'created'), 'today\'s events are included');
+  assert.ok(inRange.data.activity.every((a) => a.createdAt >= new Date(now - day).toISOString()));
+  assert.equal((await q(now - 10 * day, now - 9 * day)).data.activity.length, 0, 'nothing from before the data existed');
+  assert.equal((await q(now, now - day)).status, 400, 'start after end is rejected');
+  assert.equal((await d.get('/api/activity?from=not-a-date')).status, 400);
+  const mine = await req.get(`/api/activity?from=${encodeURIComponent(new Date(now - day).toISOString())}`);
+  assert.ok(mine.data.activity.length > 0, 'requesters can filter their own activity too');
+});
