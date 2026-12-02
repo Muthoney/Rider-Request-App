@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { html, ic, timeAgo, fmtDateTime, empty, exportBtn, busy, toast } from '../ui.js';
+import { html, ic, timeAgo, fmtDay, fmtFull, empty, exportBtn, busy, toast } from '../ui.js';
 import { downloadXlsx, stamp } from '../xlsx.js';
 
 const ICONS = {
@@ -53,16 +53,41 @@ function groupByDay(items) {
   for (const a of items) {
     const d = new Date(a.createdAt);
     const key = d.toDateString();
-    if (!groups.has(key)) groups.set(key, { label: fmtDateTime(a.createdAt).split(',')[0], items: [] });
+    if (!groups.has(key)) {
+      const today = new Date(); const yest = new Date(); yest.setDate(today.getDate() - 1);
+      const rel = key === today.toDateString() ? 'Today' : key === yest.toDateString() ? 'Yesterday' : '';
+      groups.set(key, { label: fmtDay(a.createdAt), rel, items: [] });
+    }
     groups.get(key).items.push(a);
   }
   return [...groups.values()];
 }
 
+// Calendar filter: a From/To day range (inclusive) or a quick range. Empty = the latest 300 events.
+const dayInput = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+const QUICK = [['today', 'Today', 0], ['7', '7 days', 6], ['30', '30 days', 29], ['all', 'All', null]];
+
 export async function render(el, ctx) {
-  let { activity } = await api.get('/api/activity?limit=300');
+  let from = ctx.query.get('from') || '';
+  let to = ctx.query.get('to') || '';
+  const rangeQs = (limit) => {
+    const p = new URLSearchParams({ limit: String(limit) });
+    if (from) p.set('from', new Date(`${from}T00:00`).toISOString());
+    if (to) { const end = new Date(`${to}T00:00`); end.setDate(end.getDate() + 1); p.set('to', end.toISOString()); }
+    return `/api/activity?${p}`;
+  };
+  // With a date range, show everything in it (up to 5000); otherwise the latest 300.
+  const fetchActivity = async () => (await api.get(rangeQs(from || to ? 5000 : 300))).activity;
+  let activity = await fetchActivity();
   let filter = ctx.query.get('f') || 'all';
   let q = '';
+  const quickOn = () => {
+    if (!from && !to) return 'all';
+    const today = dayInput(Date.now());
+    if (to !== today) return null;
+    const hit = QUICK.find(([, , back]) => back != null && from === dayInput(Date.now() - back * 864e5));
+    return hit ? hit[0] : null;
+  };
   // Collapsible day groups: the first day starts open, the rest folded. Remembered per label.
   const openDays = new Set();
   let firstPaint = true;
@@ -78,33 +103,57 @@ export async function render(el, ctx) {
           ${exportBtn()}
         </div>
       </div>
+      <form class="card log-filter act-filter" id="act-range" novalidate>
+        <div class="field"><label for="af-from">${ic('calendar', 'sm')} From</label><input class="input" type="date" id="af-from" name="from" value="${from}" max="${to || dayInput(Date.now())}"></div>
+        <div class="field"><label for="af-to">To</label><input class="input" type="date" id="af-to" name="to" value="${to}" min="${from}" max="${dayInput(Date.now())}"></div>
+        <div class="seg" role="group" aria-label="Quick range">${QUICK.map(([k, l]) => html`<button type="button" data-quick="${k}" class="${quickOn() === k ? 'on' : ''}">${l}</button>`)}</div>
+        <span class="muted act-range-note">${from || to ? `${items.length} event${items.length === 1 ? '' : 's'} ${from && to && from === to ? `on ${fmtDay(`${from}T12:00`)}` : `${from ? `from ${fmtDay(`${from}T12:00`)}` : ''}${to ? ` to ${fmtDay(`${to}T12:00`)}` : ''}`}` : 'Latest 300 events'}</span>
+      </form>
       <div class="tabs" role="tablist">${FILTERS.map(([k, label, acts]) => html`
         <button role="tab" class="${k === filter ? 'on' : ''}" aria-selected="${k === filter}" data-f="${k}">${label}<span class="n">${activity.filter((a) => !acts || acts.includes(a.action)).length}</span></button>`)}</div>
       ${items.length ? groupByDay(items).map((g, gi) => {
         if (firstPaint && gi === 0) openDays.add(g.label);
         const count = html`<span class="muted">${g.items.length} event${g.items.length > 1 ? 's' : ''}</span>`;
-        const head = html`<h3>${g.label}</h3>`;
+        const head = html`<h3>${g.rel ? html`${g.rel} <span class="muted">·</span> ` : ''}${g.label}</h3>`;
         const body = html`<div class="timeline">${g.items.map((a) => html`
             <div class="tl a-${a.action}"><span class="ic">${ic(activityIcon(a.action))}</span>
               <div class="row between" style="align-items:flex-start">
                 <div><div class="msg">${a.message}</div>
-                  <div class="when">${new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${timeAgo(a.createdAt)}</div></div>
+                  <div class="when">${ic('calendar', 'sm')} ${fmtFull(a.createdAt)} · ${timeAgo(a.createdAt)}${a.user ? ` · ${a.user}` : ''}</div></div>
                 ${a.ref ? html`<a class="btn sm ghost mono" href="#/requests/${a.requestId}">${a.ref}</a>` : ''}
               </div></div>`)}</div>`;
         return html`<section class="card" style="margin-bottom:16px"><details class="card-more" data-day="${g.label}" ${openDays.has(g.label) ? 'open' : ''}>
               <summary class="card-head">${head}<span class="row" style="gap:12px">${count}${ic('chevronDown', 'sm')}</span></summary>${body}</details></section>`;
-      }) : html`<div class="card">${empty('activity', 'No events')}</div>`}`);
+      }) : html`<div class="card">${empty('activity', from || to ? 'No events in these dates' : 'No events')}</div>`}`);
     firstPaint = false;
     el.querySelectorAll('details[data-day]').forEach((d) => d.addEventListener('toggle', () => {
       if (d.open) openDays.add(d.dataset.day); else openDays.delete(d.dataset.day);
     }));
     el.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; paint(); }));
+    const reload = async () => {
+      try { activity = await fetchActivity(); } catch (err) { toast(err.message, 'err'); return; }
+      openDays.clear(); firstPaint = true;
+      if (ctx.isCurrent()) paint();
+    };
+    const range = el.querySelector('#act-range');
+    range.addEventListener('submit', (e) => e.preventDefault());
+    range.addEventListener('change', (e) => {
+      if (!['from', 'to'].includes(e.target.name)) return;
+      const f = range.from.value, t = range.to.value;
+      if (f && t && f > t) { toast('Start date is after the end date.', 'warn'); return; }
+      from = f; to = t; reload();
+    });
+    el.querySelectorAll('[data-quick]').forEach((b) => b.addEventListener('click', () => {
+      const back = QUICK.find(([k]) => k === b.dataset.quick)[2];
+      if (back == null) { from = ''; to = ''; } else { from = dayInput(Date.now() - back * 864e5); to = dayInput(Date.now()); }
+      reload();
+    }));
     el.querySelector('[data-export]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try {
         // Export the full history (not just the 300 shown), with the current tab and search applied.
-        const { activity: all } = await api.get('/api/activity?limit=5000');
+        const { activity: all } = await api.get(rangeQs(5000));
         const keep = all.filter((a) => (!f[2] || f[2].includes(a.action)) && (!q || `${a.message} ${a.ref || ''}`.toLowerCase().includes(q.toLowerCase())));
-        exportActivity(keep, filter === 'all' ? 'activity' : `activity-${filter}`);
+        exportActivity(keep, `${filter === 'all' ? 'activity' : `activity-${filter}`}${from ? `-${from}` : ''}${to && to !== from ? `-to-${to}` : ''}`);
       } catch (err) { toast(err.message, 'err'); }
     }));
     const input = el.querySelector('#aq');
@@ -112,7 +161,7 @@ export async function render(el, ctx) {
   };
   paint();
   ctx.poll(async () => {
-    if (el.querySelector('#aq') === document.activeElement) return;
-    try { ({ activity } = await api.get('/api/activity?limit=300')); paint(); } catch {}
+    if (el.querySelector('#aq') === document.activeElement || el.querySelector('#act-range:focus-within')) return;
+    try { activity = await fetchActivity(); paint(); } catch {}
   }, 30000);
 }

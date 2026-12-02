@@ -1500,14 +1500,20 @@ export function createApp({
   }
   route('GET', '/api/activity', ({ user, query }) => {
     const limit = Math.min(Number(query.get('limit')) || 100, 5000);
+    // Optional date range (ISO instants; the browser turns calendar days into its local midnight).
+    const from = isoDate(query.get('from'), 'from');
+    const to = isoDate(query.get('to'), 'to');
+    if (from && to && from > to) throw bad('The start date is after the end date.');
+    const range = `${from ? ' AND a.created_at >= ?' : ''}${to ? ' AND a.created_at < ?' : ''}`;
+    const rp = [from, to].filter(Boolean);
     if (isStaff(user)) {
       return { activity: st(`SELECT a.*, u.name AS user_name FROM activity a LEFT JOIN users u ON u.id = a.user_id
-        WHERE a.company_id = ? ORDER BY a.id DESC LIMIT ?`).all(user.company_id, limit).map(activityOut) };
+        WHERE a.company_id = ?${range} ORDER BY a.id DESC LIMIT ?`).all(user.company_id, ...rp, limit).map(activityOut) };
     }
     const col = user.role === 'rider' ? 'rider_id' : 'requester_id';
     return { activity: st(`SELECT a.*, u.name AS user_name FROM activity a LEFT JOIN users u ON u.id = a.user_id
-      JOIN requests r ON r.id = a.request_id WHERE r.company_id = ? AND r.${col} = ? ORDER BY a.id DESC LIMIT ?`)
-      .all(user.company_id, user.id, limit).map(activityOut) };
+      JOIN requests r ON r.id = a.request_id WHERE r.company_id = ? AND r.${col} = ?${range} ORDER BY a.id DESC LIMIT ?`)
+      .all(user.company_id, user.id, ...rp, limit).map(activityOut) };
   });
 
   // Dashboard stats
