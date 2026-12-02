@@ -165,7 +165,7 @@ describe('password recovery', () => {
     const token = tokenFrom(outbox.email[0].text);
     assert.ok(token);
 
-    assert.equal((await anon.post('/api/auth/reset', { token, password: 'short' })).status, 400);
+    assert.equal((await anon.post('/api/auth/reset', { token, password: 'shrt' })).status, 400);
     const done = await anon.post('/api/auth/reset', { token, password: 'a-brand-new-passphrase-9' });
     assert.equal(done.status, 200);
     assert.equal((await anon.post('/api/auth/reset', { token, password: 'another-passphrase-10' })).data.error, 'bad_token', 'links work once');

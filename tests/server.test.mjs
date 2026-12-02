@@ -75,7 +75,7 @@ describe('temporary passwords', () => {
     assert.equal(blocked.status, 403);
     assert.equal(blocked.data.error, 'password_change_required');
 
-    const short = await c.post('/api/auth/password', { current: 'Temp-Pass-0001', next: 'short' });
+    const short = await c.post('/api/auth/password', { current: 'Temp-Pass-0001', next: 'shrt' });
     assert.equal(short.status, 400);
     const wrong = await c.post('/api/auth/password', { current: 'nope', next: 'A-much-longer-password-9' });
     assert.equal(wrong.status, 400);
@@ -387,3 +387,9 @@ describe('static files and headers', () => {
   });
 });
 
+
+test('password policy: minimum is 5 characters', async () => {
+  const { passwordProblems } = await import('../server/security.mjs');
+  assert.ok(passwordProblems('Ab1!').includes('Use at least 5 characters.'));
+  assert.deepEqual(passwordProblems('Ab1!x'), []);
+});

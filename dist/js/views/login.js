@@ -44,7 +44,7 @@ export function renderLogin(app, { onSignedIn, onForgot }) {
         <div class="field">
           <div class="row between"><label for="password">Password</label><a href="#/forgot" class="link-sm" id="forgot">Forgot password?</a></div>
           <div class="input-icon" style="position:relative">${ic('lock', 'sm')}
-            <input class="input" id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••••••">
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password" required placeholder="•••••">
             <button type="button" class="icon-btn" id="peek" aria-label="Show password" style="position:absolute;right:4px;top:3px">${ic('eye', 'sm')}</button>
           </div>
         </div>
@@ -142,7 +142,7 @@ export function renderReset(app, { token, onDone, onForgot }) {
         <div class="head">
           <span class="badge s-assigned" style="margin-bottom:12px">${ic('key')} Password recovery</span>
           <h1>Choose a new password</h1>
-          <p>At least 12 characters.</p>
+          <p>At least 5 characters.</p>
         </div>
         <div class="alert err" id="err" hidden role="alert"></div>
         ${token ? html`${passwordFields('r-')}
@@ -173,7 +173,7 @@ export function renderReset(app, { token, onDone, onForgot }) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     err.hidden = true;
-    if (form.next.value.length < 12) { err.textContent = 'Use at least 12 characters.'; err.hidden = false; return; }
+    if (form.next.value.length < 5) { err.textContent = 'Use at least 5 characters.'; err.hidden = false; return; }
     if (form.next.value !== form.confirm.value) { err.textContent = 'The new passwords do not match.'; err.hidden = false; form.confirm.focus(); return; }
     busy(form.querySelector('[type=submit]'), async () => {
       try {
