@@ -4,7 +4,7 @@ import { authArt } from './login.js';
 
 export function strength(pw, email = '') {
   const checks = [
-    { ok: pw.length >= 12, label: 'At least 12 characters' },
+    { ok: pw.length >= 5, label: 'At least 5 characters' },
     { ok: /[a-z]/.test(pw) && /[A-Z]/.test(pw), label: 'Upper- and lower-case letters' },
     { ok: /\d|[^A-Za-z0-9]/.test(pw), label: 'A number or symbol' },
     { ok: !!pw && !(email && pw.toLowerCase().includes(email.split('@')[0].toLowerCase())), label: 'Does not contain your email name' },
@@ -22,7 +22,7 @@ export function passwordFields(prefix = '') {
     </div>
     <div class="field">
       <label for="${prefix}next">New password</label>
-      <input class="input" id="${prefix}next" name="next" type="password" autocomplete="new-password" required minlength="12">
+      <input class="input" id="${prefix}next" name="next" type="password" autocomplete="new-password" required minlength="5">
       <div class="pw-meter" aria-hidden="true"><i></i></div>
       <div class="checklist" aria-live="polite"></div>
     </div>
@@ -47,7 +47,7 @@ export function wirePasswordForm(form, { user, onSuccess, errEl }) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     errEl.hidden = true;
-    if (form.next.value.length < 12) { errEl.textContent = 'Use at least 12 characters.'; errEl.hidden = false; return; }
+    if (form.next.value.length < 5) { errEl.textContent = 'Use at least 5 characters.'; errEl.hidden = false; return; }
     if (form.next.value !== form.confirm.value) { errEl.textContent = 'The new passwords do not match.'; errEl.hidden = false; form.confirm.focus(); return; }
     busy(form.querySelector('[type=submit]'), async () => {
       try {

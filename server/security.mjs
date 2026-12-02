@@ -34,7 +34,7 @@ export function tempPassword() {
 
 export function passwordProblems(password, { email, current } = {}) {
   const problems = [];
-  if (typeof password !== 'string' || password.length < 12) problems.push('Use at least 12 characters.');
+  if (typeof password !== 'string' || password.length < 5) problems.push('Use at least 5 characters.');
   if (typeof password === 'string' && password.length > 200) problems.push('Use at most 200 characters.');
   if (email && typeof password === 'string' && password.toLowerCase().includes(email.split('@')[0].toLowerCase()))
     problems.push('Do not include your email name.');

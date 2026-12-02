@@ -4,7 +4,7 @@ Internal delivery coordination for requesters, dispatchers, managers and motorcy
 
 ## Features
 
-- **Accounts & security**: email/password sign-in, forced replacement of temporary passwords (72-hour expiry, minimum 12 characters), HttpOnly/SameSite session cookies, CSRF tokens plus strict `Origin` checks, login rate limiting, and administrator account management.
+- **Accounts & security**: email/password sign-in, forced replacement of temporary passwords (72-hour expiry, minimum 5 characters), HttpOnly/SameSite session cookies, CSRF tokens plus strict `Origin` checks, login rate limiting, and administrator account management.
 - **Requests**: ASAP or **scheduled pickups for future dates** (up to 180 days ahead, with quick picks; a *Schedule* button on every page that can create requests and a *Scheduled* tab), up to 5 pickups (each collected and photographed separately; the request is in transit once all are collected) and up to 12 ordered drop-offs, contacts per stop, item-handling flags and notes, and manual **WhatsApp message and map-pin import** that parses pickup, drop-offs, phones, pins and handling.
 - **Dispatch board**: three distinct zones (waiting requests, available riders on shift, unavailable riders off shift), shown as tabs on phones. Drag-and-drop or tap to assign. Priority ordering puts urgent work first, then Triangle, then Finance; scheduled work is grouped under *Scheduled later*.
 - **Rider self-accept**: riders on shift see waiting jobs their designation allows (the same priority rules dispatch uses) and accept them. Dispatchers, and administrators with a recorded override, can still assign anyone.
