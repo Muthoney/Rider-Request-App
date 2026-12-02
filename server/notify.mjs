@@ -177,9 +177,9 @@ export const TEMPLATES = {
     title: `${ref}: ${what} changed`, body: `New ${what}: ${clip(address, 120)} (by ${by}). Confirm in the app.`,
     sms: `CHANGE ${ref}: ${what} is now ${clip(address, 90)}. Open the app to confirm.`,
   }),
-  emergency: ({ rider, phone, type, ref, mapUrl }) => ({
-    title: `EMERGENCY: ${type} — ${rider}`, body: `${rider} reported ${type}${ref ? ` on ${ref}` : ''}.`,
-    sms: `EMERGENCY: ${rider}${phone ? ` (${phone})` : ''} reported ${type}${ref ? ` on ${ref}` : ''}.${mapUrl ? ` Location: ${mapUrl}` : ''}`,
+  emergency: ({ rider, phone, type, ref, mapUrl, relief = false }) => ({
+    title: `EMERGENCY: ${type} — ${rider}`, body: `${rider} reported ${type}${ref ? ` on ${ref}` : ''}.${relief ? ' Send another rider to finish the delivery.' : ''}`,
+    sms: `EMERGENCY: ${rider}${phone ? ` (${phone})` : ''} reported ${type}${ref ? ` on ${ref}` : ''}.${relief ? ' Needs another rider to finish it.' : ''}${mapUrl ? ` Location: ${mapUrl}` : ''}`,
   }),
   incidentAck: ({ by, type }) => ({ title: 'Dispatch has your report', body: `${by} acknowledged your ${type} report.`, sms: `Dispatch (${by}) received your ${type} report and is responding.` }),
   announcement: ({ from, text }) => ({ title: `Announcement from ${from}`, body: clip(text, 300), sms: `Dispatch: ${clip(text, 300)}` }),

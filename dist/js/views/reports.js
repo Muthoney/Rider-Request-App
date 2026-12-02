@@ -7,6 +7,7 @@ import { starsShow } from './request-detail.js';
 
 const PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
 const hrs = (m) => `${(m / 60).toFixed(1)} h`;
+const VIEW_KEY = 'rr-perf-view';
 
 export async function render(el, ctx) {
   let days = 30;
@@ -23,7 +24,40 @@ export async function render(el, ctx) {
   await load();
 
   const rows = () => perf.riders.map((p) => ({ ...p, hours: shifts.riders.find((s) => s.rider.id === p.rider.id) || { minutes: 0, overtimeMinutes: 0, approvedOvertimeMinutes: 0, unapprovedOvertimeMinutes: 0, shifts: 0 } }));
-  const cell = (v) => (v == null ? html`<span class="muted">—</span>` : html`${starsShow(v)} <span class="muted">${v.toFixed(1)}</span>`);
+  // Layout: a compact list (fits the card without sideways scrolling) or a grid of tiles. Remembered per device.
+  let view = localStorage.getItem(VIEW_KEY) || (matchMedia('(max-width: 700px)').matches ? 'tiles' : 'list');
+  const CRITERIA = [['professionalism', 'Professionalism'], ['timeliness', 'Timeliness'], ['communication', 'Communication'], ['handling', 'Handling']];
+  const rating = (r) => (r.ratings.count
+    ? html`<span class="perf-rate">${ic('starFill', 'sm')}<b>${r.ratings.stars.toFixed(1)}</b><span class="muted">(${r.ratings.count})</span></span>`
+    : html`<span class="muted">No ratings</span>`);
+  const breakdown = (r) => html`<div class="perf-crit">${CRITERIA.map(([k, l]) => html`<span title="${l}"><i>${l}</i><b>${r.ratings[k] == null ? '—' : r.ratings[k].toFixed(1)}</b></span>`)}</div>`;
+  const overtime = (r) => (r.hours.overtimeMinutes
+    ? html`${hrs(r.hours.overtimeMinutes)}${r.hours.unapprovedOvertimeMinutes ? html`<div><span class="badge s-failed" title="Not approved">${hrs(r.hours.unapprovedOvertimeMinutes)} unapproved</span></div>` : ''}`
+    : html`<span class="muted">—</span>`);
+  const who = (r) => html`<span class="row perf-who">${avatar(r.rider.name, 'sm')}<span><b>${r.rider.name}</b><span class="row wrap" style="gap:4px">${tagBadges(r.rider.tags)}</span></span></span>`;
+  const table = (list) => html`<table class="table perf">
+    <thead><tr><th class="c-rider">Rider</th><th class="c-rate">Rating</th><th class="c-crit hide-sm">Breakdown</th><th>Deliveries</th><th class="hide-sm">Failed · Incidents</th><th>Hours</th><th>Overtime</th></tr></thead>
+    <tbody>${list.map((r) => html`<tr>
+      <td class="p-who">${who(r)}</td>
+      <td class="p-rate">${rating(r)}</td>
+      <td class="hide-sm">${r.ratings.count ? breakdown(r) : html`<span class="muted">—</span>`}</td>
+      <td data-label="Deliveries"><b>${r.deliveries}</b>${r.avgDeliveryMinutes != null ? html`<div class="muted sub">avg ${r.avgDeliveryMinutes} min</div>` : ''}</td>
+      <td class="hide-sm">${r.failedDropoffs} · ${r.incidents}</td>
+      <td data-label="Hours"><b>${hrs(r.hours.minutes)}</b><div class="muted sub">${r.hours.shifts} shift${r.hours.shifts === 1 ? '' : 's'}</div></td>
+      <td data-label="Overtime">${overtime(r)}</td>
+    </tr>`)}</tbody></table>`;
+  const tiles = (list) => html`<div class="perf-tiles">${list.map((r) => html`<article class="perf-tile">
+      <div class="row between" style="gap:8px">${who(r)}${rating(r)}</div>
+      <dl class="perf-nums">
+        <div><dt>Deliveries</dt><dd>${r.deliveries}</dd></div>
+        <div><dt>Avg time</dt><dd>${r.avgDeliveryMinutes != null ? `${r.avgDeliveryMinutes} min` : '—'}</dd></div>
+        <div><dt>Hours</dt><dd>${hrs(r.hours.minutes)}</dd></div>
+        <div><dt>Failed</dt><dd>${r.failedDropoffs}</dd></div>
+        <div><dt>Incidents</dt><dd>${r.incidents}</dd></div>
+        <div><dt>Overtime</dt><dd>${overtime(r)}</dd></div>
+      </dl>
+      ${r.ratings.count ? breakdown(r) : ''}
+    </article>`)}</div>`;
 
   const paint = () => {
     const list = rows();
@@ -42,19 +76,13 @@ export async function render(el, ctx) {
       </div>
       ${list.length ? html`<section class="card"><details class="card-more" data-sec="riders" ${closed.has('riders') ? '' : 'open'}>
         <summary class="card-head"><h2>Riders</h2><span class="row" style="gap:12px"><span class="muted">${list.length}</span>${ic('chevronDown', 'sm')}</span></summary>
-        <div class="table-wrap"><table class="table perf">
-        <thead><tr><th>Rider</th><th>Rating</th><th class="hide-sm">Professionalism</th><th class="hide-sm">Timeliness</th><th class="hide-sm">Communication</th><th class="hide-sm">Handling</th>
-          <th>Deliveries</th><th class="hide-sm">Avg time</th><th class="hide-sm">Failed</th><th class="hide-sm">Incidents</th><th>Hours</th><th>Overtime</th></tr></thead>
-        <tbody>${list.map((r) => html`<tr>
-          <td><span class="row" style="gap:8px">${avatar(r.rider.name, 'sm')}<span><b>${r.rider.name}</b><span class="row" style="gap:4px">${tagBadges(r.rider.tags)}</span></span></span></td>
-          <td class="nowrap">${r.ratings.count ? html`${starsShow(r.ratings.stars)} <b>${r.ratings.stars.toFixed(1)}</b> <span class="muted">(${r.ratings.count})</span>` : html`<span class="muted">No ratings</span>`}</td>
-          <td class="hide-sm nowrap">${cell(r.ratings.professionalism)}</td><td class="hide-sm nowrap">${cell(r.ratings.timeliness)}</td>
-          <td class="hide-sm nowrap">${cell(r.ratings.communication)}</td><td class="hide-sm nowrap">${cell(r.ratings.handling)}</td>
-          <td>${r.deliveries}</td><td class="hide-sm">${r.avgDeliveryMinutes != null ? `${r.avgDeliveryMinutes} min` : '—'}</td>
-          <td class="hide-sm">${r.failedDropoffs}</td><td class="hide-sm">${r.incidents}</td>
-          <td class="nowrap">${hrs(r.hours.minutes)} <span class="muted">· ${r.hours.shifts} shift${r.hours.shifts === 1 ? '' : 's'}</span></td>
-          <td class="nowrap">${r.hours.overtimeMinutes ? html`${hrs(r.hours.overtimeMinutes)}${r.hours.unapprovedOvertimeMinutes ? html` <span class="badge s-failed" title="Not approved">${hrs(r.hours.unapprovedOvertimeMinutes)} unapproved</span>` : ''}` : html`<span class="muted">—</span>`}</td>
-        </tr>`)}</tbody></table></div></details></section>` : html`<div class="card">${empty('chart', 'No riders yet')}</div>`}
+        <div class="perf-bar">
+          <div class="seg" role="group" aria-label="Layout">
+            <button type="button" data-view="list" class="${view === 'list' ? 'on' : ''}" aria-pressed="${view === 'list'}">${ic('list', 'sm')} List</button>
+            <button type="button" data-view="tiles" class="${view === 'tiles' ? 'on' : ''}" aria-pressed="${view === 'tiles'}">${ic('grid', 'sm')} Tiles</button>
+          </div>
+        </div>
+        ${view === 'tiles' ? tiles(list) : table(list)}</details></section>` : html`<div class="card">${empty('chart', 'No riders yet')}</div>`}
       ${list.some((r) => r.comments.length) ? html`<section class="card" style="margin-top:20px"><details class="card-more" data-sec="feedback" ${closed.has('feedback') ? '' : 'open'}>
         <summary class="card-head"><h2>Recent client feedback</h2>${ic('chevronDown', 'sm')}</summary>
         <div class="list">${list.flatMap((r) => r.comments.map((c) => ({ ...c, rider: r.rider.name }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map((c) => html`
@@ -62,6 +90,7 @@ export async function render(el, ctx) {
     el.querySelectorAll('details[data-sec]').forEach((d) => d.addEventListener('toggle', () => {
       if (d.open) closed.delete(d.dataset.sec); else closed.add(d.dataset.sec);
     }));
+    el.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; localStorage.setItem(VIEW_KEY, view); paint(); }));
     el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', async () => { days = +b.dataset.d; await load(); paint(); }));
     el.querySelector('[data-export]')?.addEventListener('click', () => {
       downloadXlsx(stamp('rider-performance'), {

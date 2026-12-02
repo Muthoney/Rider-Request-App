@@ -431,6 +431,12 @@ function migrate(db) {
   add('shifts', 'planned_minutes', 'INTEGER');
   add('shifts', 'overtime_minutes', 'INTEGER');
   add('shifts', 'approved_overtime_minutes', 'INTEGER');
+  // Relief rider: after an incident the rider asks dispatch to send someone to finish the delivery.
+  add('incidents', 'relief_requested_at', 'TEXT');
+  add('incidents', 'relief_note', 'TEXT');
+  add('incidents', 'relief_rider_id', 'INTEGER REFERENCES users(id)');
+  add('incidents', 'relief_assigned_by', 'INTEGER REFERENCES users(id)');
+  add('incidents', 'relief_assigned_at', 'TEXT');
   // "Keep cold" handling was retired; strip it from stored requests.
   db.exec(`UPDATE requests SET handling = (SELECT json_group_array(value) FROM json_each(requests.handling) WHERE value != 'cold')
     WHERE EXISTS (SELECT 1 FROM json_each(requests.handling) WHERE value = 'cold')`);
