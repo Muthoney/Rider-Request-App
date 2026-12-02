@@ -19,7 +19,8 @@ async function liveBuild() {
   } catch { return null; }
 }
 
-async function refresh(btn) {
+/** Reload the whole app on the newest files (service worker updated first). */
+export async function reloadApp(btn) {
   if (btn) { btn.disabled = true; btn.innerHTML = String(html`<span class="spinner"></span> Refreshing…`); }
   // Let the service worker fetch the new files first, so the reload doesn't fall back to cached ones.
   try {
@@ -45,7 +46,7 @@ function show() {
       <button type="button" class="btn primary sm" data-wu-go>${ic('refresh', 'sm')} Refresh</button>
     </div>`);
   document.body.append(box);
-  box.querySelector('[data-wu-go]').addEventListener('click', (e) => refresh(e.currentTarget));
+  box.querySelector('[data-wu-go]').addEventListener('click', (e) => reloadApp(e.currentTarget));
   box.querySelector('[data-wu-later]').addEventListener('click', () => {
     laterUntil = Date.now() + LATER_MS;
     box.remove(); box = null;
@@ -67,4 +68,21 @@ export function watchForWebUpdates() {
   timer = setInterval(checkForWebUpdate, CHECK_EVERY_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForWebUpdate(); });
   window.addEventListener('online', () => checkForWebUpdate());
+}
+
+// A page that fails to load because the files in memory are older than the server's (e.g. the app stayed open
+// through a deploy: "does not provide an export named …", or a page file that can no longer be fetched).
+export const isVersionSkew = (err) => /does not provide an export named|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i
+  .test(String(err?.message || err));
+
+const SKEW_KEY = 'rr-skew-reload';
+/** Reload once to pick up the new version. Returns false if we already tried in the last minute (avoid a loop). */
+export function recoverFromSkew() {
+  try {
+    const last = Number(sessionStorage.getItem(SKEW_KEY) || 0);
+    if (Date.now() - last < 60e3) return false;
+    sessionStorage.setItem(SKEW_KEY, String(Date.now()));
+  } catch { return false; }
+  reloadApp();
+  return true;
 }
