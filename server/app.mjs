@@ -1,4 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { tx } from './db.mjs';
 import { hashPassword, verifyPassword, randomToken, sha256, tempPassword, passwordProblems } from './security.mjs';
@@ -147,6 +149,20 @@ export function createApp({
   integrations = noIntegrations(), onResetLink = null, startWorkers = false,
 }) {
   if (!origin) throw new Error('APP_ORIGIN is required');
+  // Fingerprint of the web app's files, taken at start-up. Every deploy changes it, so open browsers and
+  // phones can tell a newer version is live and offer to refresh (dist/js/web-update.js).
+  const BUILD = (() => {
+    const h = createHash('sha256');
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(js|css|html|webmanifest|svg)$/.test(e.name)) { h.update(path.relative(distDir, p)); h.update(readFileSync(p)); }
+      }
+    };
+    try { if (distDir) walk(distDir); } catch {}
+    return h.digest('hex').slice(0, 16);
+  })();
   const allowedOrigin = new URL(origin).origin;
   const cache = new Map();
   const st = (sql) => {
@@ -611,6 +627,9 @@ export function createApp({
     routes.push({ method, re, keys, handler, opts });
   };
   const needRole = (user, roles) => { if (!roles.includes(user.role)) throw forbidden(); };
+
+  // Which version of the web app this server is running (see BUILD). Public: the login screen checks it too.
+  route('GET', '/api/version', () => ({ build: BUILD }), { public: true });
 
   // Auth
   route('POST', '/api/auth/login', ({ body, req, res }) => {

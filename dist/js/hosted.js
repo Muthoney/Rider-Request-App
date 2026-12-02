@@ -10,6 +10,8 @@ import { isNative, registerPush, askNotificationPermission, onResume, updateTrac
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+// Offer a one-tap refresh when a newer version is deployed while the app is open.
+import('./web-update.js').then((m) => m.watchForWebUpdates()).catch(() => {});
 
 const app = document.getElementById('app');
 const state = { user: null, cleanup: [], navToken: 0 };
@@ -355,6 +357,7 @@ async function boot() {
 }
 onResume(() => {
   if (state.user) { flush(); refreshBadges(); }
+  import('./web-update.js').then((m) => m.checkForWebUpdate()).catch(() => {});
   if (isNative()) import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {});
 });
 
