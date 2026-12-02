@@ -10,6 +10,8 @@ import { isNative, registerPush, askNotificationPermission, onResume, updateTrac
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+// Offer a one-tap refresh when a newer version is deployed while the app is open.
+import('./web-update.js').then((m) => m.watchForWebUpdates()).catch(() => {});
 
 const app = document.getElementById('app');
 const state = { user: null, cleanup: [], navToken: 0 };
@@ -303,8 +305,18 @@ async function render() {
     if (token === state.navToken) { view.focus({ preventScroll: true }); window.scrollTo(0, 0); }
   } catch (err) {
     if (token !== state.navToken) return;
-    host.innerHTML = String(html`<div class="card"><div class="empty"><div class="art">${ic('alert')}</div><h3>Couldn't load this page</h3><p>${err.message}</p><button class="btn" id="retry">${ic('refresh', 'sm')} Try again</button></div></div>`);
-    host.querySelector('#retry')?.addEventListener('click', render);
+    const wu = await import('./web-update.js').catch(() => null);
+    const skew = navigator.onLine && typeof wu?.isVersionSkew === 'function' && wu.isVersionSkew(err);
+    // The app was updated on the server while this copy was open: reload onto the new version (once).
+    if (skew && wu.recoverFromSkew()) {
+      host.innerHTML = String(html`<div class="card"><div class="empty"><div class="art">${ic('refresh')}</div><h3>Updating the app…</h3><p>A new version was installed. Loading it now.</p></div></div>`);
+      return;
+    }
+    host.innerHTML = String(html`<div class="card"><div class="empty"><div class="art">${ic('alert')}</div><h3>Couldn't load this page</h3>
+      <p>${skew ? 'The app needs to reload to finish updating.' : navigator.onLine ? err.message : 'No connection. Check your signal and try again.'}</p>
+      <button class="btn" id="retry">${ic('refresh', 'sm')} ${skew ? 'Reload app' : 'Try again'}</button></div></div>`);
+    // A version mismatch can't be fixed by re-rendering with the same files in memory: reload the app.
+    host.querySelector('#retry')?.addEventListener('click', (e) => (skew ? wu.reloadApp(e.currentTarget) : render()));
   }
 }
 
@@ -355,6 +367,7 @@ async function boot() {
 }
 onResume(() => {
   if (state.user) { flush(); refreshBadges(); }
+  import('./web-update.js').then((m) => m.checkForWebUpdate()).catch(() => {});
   if (isNative()) import('./app-update.js').then((m) => m.checkForAppUpdate()).catch(() => {});
 });
 

@@ -413,3 +413,11 @@ test('activity can be filtered by a date range', async () => {
   const mine = await req.get(`/api/activity?from=${encodeURIComponent(new Date(now - day).toISOString())}`);
   assert.ok(mine.data.activity.length > 0, 'requesters can filter their own activity too');
 });
+
+test('the web app version is public and stable until the files change', async () => {
+  const anon = client(s.base);
+  const a = await anon.get('/api/version');
+  assert.equal(a.status, 200, 'no sign-in needed (the login screen checks it too)');
+  assert.match(a.data.build, /^[0-9a-f]{16}$/);
+  assert.equal((await anon.get('/api/version')).data.build, a.data.build);
+});

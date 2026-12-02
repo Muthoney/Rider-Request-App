@@ -1130,3 +1130,5 @@ html, body { overflow-x: clip; }
   .act-filter .seg button { white-space: nowrap; padding-left: 4px; padding-right: 4px; justify-content: center; }
   .act-range-note { text-align: left; }
 }
+/* Two banners at once (app update + new web version): stack them. */
+.update-banner ~ .update-banner { bottom: calc(96px + env(safe-area-inset-bottom)); }
