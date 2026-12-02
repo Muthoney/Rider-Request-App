@@ -79,7 +79,8 @@ export async function render(el, ctx) {
       </div>
       <div class="row between" style="margin-top:14px">
         <span class="muted" style="font-size:12.5px">Today: <b>${dur(todayMs(rd))}</b>${rd.openJobs != null ? ` · ${rd.openJobs} open job${rd.openJobs === 1 ? '' : 's'}` : ''}</span>
-        <span class="row" style="gap:6px">${writer && rd.onShift ? html`<button class="btn sm ghost" data-offer="${rd.id}" title="Authorise overtime for ${rd.name}">${ic('clock', 'sm')} Overtime</button>` : ''}${toggle(rd)}</span>
+        <span class="row" style="gap:6px">${writer && rd.shift?.overLimit ? html`<button class="btn sm primary" data-approve-worked="${rd.id}" data-busy=" Approving…" title="Approve the overtime ${rd.name} has worked">${ic('check', 'sm')} Approve overtime</button>`
+          : writer && rd.onShift ? html`<button class="btn sm ghost" data-offer="${rd.id}" title="Authorise overtime for ${rd.name}">${ic('clock', 'sm')} Overtime</button>` : ''}${toggle(rd)}</span>
       </div>
     </section>`;
 
@@ -87,7 +88,7 @@ export async function render(el, ctx) {
   const logTable = () => done().length ? html`<div class="table-wrap"><table class="table"><thead><tr>${staff ? html`<th>Rider</th>` : ''}<th>Started</th><th>Ended</th><th>Length</th><th>Standard</th><th>Overtime</th></tr></thead><tbody>
     ${done().slice(0, 500).map((s) => html`<tr>${staff ? html`<td>${s.rider.name}</td>` : ''}<td class="nowrap">${fmtDateTime(s.startsAt)}</td><td class="nowrap">${fmtDateTime(s.endsAt)}</td>
       <td class="nowrap">${dur(s.minutes * 60e3)}</td><td class="nowrap muted">${dur(s.plannedMinutes * 60e3)}</td>
-      <td class="nowrap">${s.overtimeMinutes ? html`${dur(s.overtimeMinutes * 60e3)}${s.unapprovedOvertimeMinutes ? html` <span class="badge s-failed">${dur(s.unapprovedOvertimeMinutes * 60e3)} not approved</span>` : html` <span class="badge s-delivered">approved</span>`}` : html`<span class="muted">—</span>`}</td></tr>`)}
+      <td class="ot-cell">${s.overtimeMinutes ? html`${dur(s.overtimeMinutes * 60e3)}${s.unapprovedOvertimeMinutes ? html` <span class="badge s-failed">${dur(s.unapprovedOvertimeMinutes * 60e3)} not approved</span>${writer && s.id ? html`<div class="ot-approve"><button class="btn sm primary" data-approve-shift="${s.id}" data-busy=" Approving…" aria-label="Approve ${s.rider.name}'s overtime">${ic('check', 'sm')} Approve</button></div>` : ''}` : html` <span class="badge s-delivered">approved</span>`}` : html`<span class="muted">—</span>`}</td></tr>`)}
     </tbody></table></div>` : html`<div class="card-body muted">None</div>`;
 
   const otStatus = { pending: ['s-pending', 'Waiting'], approved: ['s-delivered', 'Approved'], rejected: ['s-failed', 'Rejected'] };
@@ -207,6 +208,20 @@ export async function render(el, ctx) {
       try { await api.post(`/api/overtime/${oid}/decide`, { approve: yes === '1' }); toast(yes === '1' ? 'Overtime approved.' : 'Overtime declined.'); await load(); paint(); }
       catch (err) { toast(err.message, 'err'); }
     })));
+    // Approve overtime already worked: on a finished shift (log) or a rider still on shift (card).
+    // The log table is repainted on search, so listen on the page rather than on each button.
+    if (!el.dataset.approveWired) {
+      el.dataset.approveWired = '1';
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-approve-shift],[data-approve-worked]');
+        if (!b) return;
+        const url = b.dataset.approveShift ? `/api/shifts/${b.dataset.approveShift}/approve-overtime` : `/api/riders/${b.dataset.approveWorked}/overtime/approve-worked`;
+        busy(b, async () => {
+          try { const r = await api.post(url); toast(`Approved ${dur(r.approvedMinutes * 60e3)} overtime.`); await load(); if (ctx.isCurrent()) paint(); }
+          catch (err) { toast(err.message, 'err'); }
+        });
+      });
+    }
     el.querySelector('#ot-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const f = e.currentTarget;

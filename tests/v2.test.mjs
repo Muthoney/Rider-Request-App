@@ -586,3 +586,83 @@ describe('offline app shell', () => {
     assert.match(csp, /media-src 'self' blob:/);
   });
 });
+
+describe('approving overtime already worked', () => {
+  test('dispatch approves unapproved overtime on a live shift and on a finished shift', async () => {
+    await clockOut('rider.c@v2.test');
+    await clockIn('rider.c@v2.test');
+    const rider = await as('rider.c@v2.test');
+    const d = await as('dispatch@v2.test');
+    const url = `/api/riders/${id('rider.c@v2.test')}/overtime/approve-worked`;
+    assert.equal((await d.post(url)).data.error, 'nothing_to_approve', 'nothing to approve inside the standard shift');
+    s.clock.offset = 9 * 3600e3; // 1 h past the 8 h standard shift, never requested
+    assert.equal((await rider.get('/api/shift/me')).data.shift.state, 'over_unapproved');
+    assert.equal((await rider.post(url)).status, 403, 'riders cannot approve their own overtime');
+    const ok = await d.post(url);
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.ok(ok.data.approvedMinutes >= 59 && ok.data.approvedMinutes <= 61, `approved ${ok.data.approvedMinutes}`);
+    assert.equal((await rider.get('/api/shift/me')).data.shift.state, 'overtime_approved');
+    assert.ok((await rider.get('/api/inbox')).data.items.some((i) => i.event === 'overtime'), 'the rider is told');
+
+    // Another hour, then clock out: the finished shift shows an unapproved hour that dispatch approves from the log.
+    s.clock.offset = 10 * 3600e3;
+    assert.equal((await clockOut('rider.c@v2.test')).status, 200);
+    const report = async () => (await d.get(`/api/shifts/report?riderId=${id('rider.c@v2.test')}`)).data.shifts.find((x) => !x.inProgress && x.unapprovedOvertimeMinutes > 0)
+      || (await d.get(`/api/shifts/report?riderId=${id('rider.c@v2.test')}`)).data.shifts.find((x) => !x.inProgress);
+    const row = await report();
+    assert.ok(row.unapprovedOvertimeMinutes >= 59, `unapproved ${row.unapprovedOvertimeMinutes}`);
+    const fin = await d.post(`/api/shifts/${row.id}/approve-overtime`);
+    assert.equal(fin.status, 200, JSON.stringify(fin.data));
+    const after = (await d.get(`/api/shifts/report?riderId=${id('rider.c@v2.test')}`)).data.shifts.find((x) => x.id === row.id);
+    assert.equal(after.unapprovedOvertimeMinutes, 0);
+    assert.equal(after.approvedOvertimeMinutes, after.overtimeMinutes);
+    assert.equal((await d.post(`/api/shifts/${row.id}/approve-overtime`)).data.error, 'nothing_to_approve');
+    assert.equal((await (await as('rider@other.test')).post(`/api/shifts/${row.id}/approve-overtime`)).status, 403);
+  });
+});
+
+describe('relief rider after an incident', () => {
+  test('a rider who cannot finish asks for another rider; dispatch hands the collected job over', async () => {
+    await clockIn('rider.a@v2.test');
+    await clockIn('rider.b@v2.test');
+    const a = await as('rider.a@v2.test');
+    const b = await as('rider.b@v2.test');
+    const d = await as('dispatch@v2.test');
+    let cur = (await assign(await newRequest(), 'rider.a@v2.test')).data.request;
+    cur = (await a.post(`/api/requests/${cur.id}/collect`, { version: cur.version, collectedFrom: 'Reception' })).data.request;
+    assert.equal(cur.status, 'collected');
+
+    const r = await a.post('/api/incidents', { clientId: 'relief-0001', type: 'breakdown', description: 'Chain snapped', requestId: cur.id, needRelief: true });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const inc = r.data.incident;
+    assert.ok(inc.relief?.requestedAt, 'relief requested with the report');
+    assert.equal(inc.relief.rider, null);
+    assert.ok((await d.get('/api/inbox')).data.items.some((i) => /another rider/.test(i.body || '')), 'dispatch is told to send another rider');
+    assert.equal((await a.post(`/api/incidents/${inc.id}/relief`, {})).data.duplicate, true, 'asking twice is harmless');
+    assert.equal((await b.post(`/api/incidents/${inc.id}/relief`, {})).status, 404, 'only the reporting rider can ask');
+
+    const relief = `/api/incidents/${inc.id}/relief/assign`;
+    assert.equal((await a.post(relief, { riderId: id('rider.b@v2.test') })).status, 403, 'riders cannot assign');
+    assert.equal((await d.post(relief, { riderId: id('rider.a@v2.test') })).status, 400, 'must be a different rider');
+    const sent = await d.post(relief, { riderId: id('rider.b@v2.test') });
+    assert.equal(sent.status, 200, JSON.stringify(sent.data));
+    assert.equal(sent.data.request.rider.id, id('rider.b@v2.test'));
+    assert.equal(sent.data.request.status, 'collected', 'items stay collected; the relief rider takes them over');
+    const after = (await d.get(`/api/incidents/${inc.id}`)).data.incident;
+    assert.equal(after.relief.rider.id, id('rider.b@v2.test'));
+    assert.equal(after.status, 'acknowledged');
+    assert.ok((await a.get('/api/inbox')).data.items.some((i) => /is coming/.test(i.title)), 'the first rider is told who is coming');
+
+    // The first rider can no longer hand over and can now clock out; the relief rider completes the delivery.
+    cur = sent.data.request;
+    assert.equal((await a.post(`/api/requests/${cur.id}/dropoffs/${cur.dropoffs[0].id}/handover`, { version: cur.version, receivedBy: 'Desk', ...proof() })).status, 404, 'the job is no longer visible to the first rider');
+    for (const dr of cur.dropoffs) {
+      const h = await b.post(`/api/requests/${cur.id}/dropoffs/${dr.id}/handover`, { version: cur.version, receivedBy: 'Desk', ...proof() });
+      assert.equal(h.status, 200, JSON.stringify(h.data));
+      cur = h.data.request;
+    }
+    assert.equal(cur.status, 'delivered');
+    assert.equal((await d.post(relief, { riderId: id('rider.c@v2.test') })).data.error, 'bad_state', 'finished deliveries cannot be handed over');
+    assert.equal((await clockOut('rider.a@v2.test')).status, 200);
+  });
+});

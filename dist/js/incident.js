@@ -37,7 +37,8 @@ export async function reportIncident({ jobs = [], requestId = null, dispatchPhon
           <label class="inc-type"><input type="radio" name="type" value="${k}" ${i === 0 ? 'checked' : ''}>${ic(t.icon, 'sm')}<span>${t.label}</span></label>`)}</div></div>
       ${jobs.length ? html`<div class="field"><label for="inc-job">Delivery affected</label>
         <select class="input" id="inc-job" name="requestId"><option value="">None / not on a delivery</option>
-          ${jobs.map((j) => html`<option value="${j.id}" ${j.id === requestId || (jobs.length === 1 && !requestId) ? 'selected' : ''}>${j.ref} · ${j.title}</option>`)}</select></div>` : ''}
+          ${jobs.map((j) => html`<option value="${j.id}" ${j.id === requestId || (jobs.length === 1 && !requestId) ? 'selected' : ''}>${j.ref} · ${j.title}</option>`)}</select></div>
+        <label class="switch" data-relief-wrap><input type="checkbox" name="needRelief"> I can't finish this delivery — send another rider</label>` : ''}
       <div class="field"><label for="inc-desc">Short description <span class="muted">(optional)</span></label>
         <textarea class="input" id="inc-desc" name="description" maxlength="1000" rows="3" placeholder="e.g. Hit by a matatu at the Museum Hill roundabout. Bike damaged, I am OK."></textarea></div>
       <div class="field"><span class="label">${ic('camera', 'sm')} Photos <span class="muted">(up to 4)</span></span>
@@ -75,9 +76,15 @@ export async function reportIncident({ jobs = [], requestId = null, dispatchPhon
         const line = form.querySelector('[data-inc-gps]');
         if (line) line.innerHTML = String(p ? html`${ic('gps', 'sm')} Location attached (±${Math.round(p.accuracy || 0)} m)` : html`${ic('gpsOff', 'sm')} No GPS fix — describe where you are.`);
       });
+      // "Send another rider" only makes sense when a delivery is chosen.
+      const relief = form.querySelector('[data-relief-wrap]');
+      const syncRelief = () => { if (relief) { relief.hidden = !form.requestId.value; if (relief.hidden) form.needRelief.checked = false; } };
+      form.requestId?.addEventListener('change', syncRelief);
+      syncRelief();
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        close({ type: form.type.value, description: form.description.value.trim() || null, requestId: form.requestId?.value ? Number(form.requestId.value) : null });
+        const requestId = form.requestId?.value ? Number(form.requestId.value) : null;
+        close({ type: form.type.value, description: form.description.value.trim() || null, requestId, needRelief: !!(requestId && form.needRelief?.checked) });
       });
     },
   });
@@ -92,6 +99,6 @@ export async function reportIncident({ jobs = [], requestId = null, dispatchPhon
   });
   await flush();
   const s = syncStatus();
-  toast(s.online && !s.pending ? 'Emergency reported. Dispatch has been alerted.' : 'No connection: your report is saved and will send automatically. Call 999/112 or dispatch if urgent.', s.online && !s.pending ? 'ok' : 'warn');
+  toast(s.online && !s.pending ? `Emergency reported. Dispatch has been alerted${data.needRelief ? ' and asked to send another rider' : ''}.` : 'No connection: your report is saved and will send automatically. Call 999/112 or dispatch if urgent.', s.online && !s.pending ? 'ok' : 'warn');
   return true;
 }

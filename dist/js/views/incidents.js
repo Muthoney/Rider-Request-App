@@ -26,6 +26,16 @@ export async function render(el, ctx) {
     ? html`<video class="inc-video" src="${m.url}" controls preload="metadata" aria-label="Video evidence"></video>`
     : html`<button type="button" class="proof-thumb" data-photo="${m.url}" aria-label="View photo"><img src="${m.url}" alt="" loading="lazy"></button>`))}</div>` : '');
 
+  // Relief rider: the rider can't finish the delivery after the incident; dispatch sends someone else.
+  const liveJob = (x) => x.request && ['assigned', 'collected'].includes(x.requestStatus);
+  const canAskRelief = (x) => x.status !== 'resolved' && !x.relief && liveJob(x) && x.requestRiderId === ctx.user.id;
+  const canSendRelief = (x) => liveJob(x);
+  const reliefLine = (x) => {
+    if (!x.relief) return '';
+    if (x.relief.rider) return html`<div class="alert info">${ic('bike', 'sm')}<span><b>${x.relief.rider.name}</b> is taking over ${x.request?.ref || 'the delivery'}${x.relief.assignedBy ? ` · sent by ${x.relief.assignedBy}` : ''} · ${fmtDateTime(x.relief.assignedAt)}</span></div>`;
+    return html`<div class="alert warn">${ic('bike', 'sm')}<span><b>Another rider requested</b> to finish ${x.request?.ref || 'the delivery'} · ${timeAgo(x.relief.requestedAt)}${x.relief.note ? html`<br>${x.relief.note}` : ''}</span></div>`;
+  };
+
   const card = (x) => {
     const t = INCIDENT_TYPES[x.type] || INCIDENT_TYPES.other;
     return html`<section class="card incident ${x.status} sev-${x.severity} ${+ctx.params.id === x.id ? 'focus' : ''}" id="inc-${x.id}">
@@ -41,10 +51,14 @@ export async function render(el, ctx) {
         ${x.location ? html`<a class="contact" href="https://www.google.com/maps/search/?api=1&query=${x.location.lat},${x.location.lng}" target="_blank" rel="noopener noreferrer">${ic('gps', 'sm')} ${x.location.lat.toFixed(5)}, ${x.location.lng.toFixed(5)} (±${Math.round(x.location.accuracy || 0)} m) · open map</a>`
           : html`<span class="muted">${ic('gpsOff', 'sm')} No GPS position was available.</span>`}
         ${media(x)}
+        ${reliefLine(x)}
         ${x.acknowledgedBy ? html`<p class="muted" style="font-size:13px">${ic('check', 'sm')} Acknowledged by ${x.acknowledgedBy} · ${fmtDateTime(x.acknowledgedAt)}</p>` : ''}
         ${x.resolvedBy ? html`<div class="alert info">${ic('checkCircle', 'sm')}<span><b>Resolved by ${x.resolvedBy}</b> · ${fmtDateTime(x.resolvedAt)}<br>${x.resolution}</span></div>` : ''}
       </div>
-      ${writer && x.status !== 'resolved' ? html`<div class="card-foot row" style="justify-content:flex-end;gap:8px">
+      ${rider && canAskRelief(x) ? html`<div class="card-foot row" style="justify-content:flex-end">
+        <button class="btn danger solid" data-ask-relief="${x.id}">${ic('bike', 'sm')} Request another rider</button></div>` : ''}
+      ${writer && x.status !== 'resolved' ? html`<div class="card-foot row wrap" style="justify-content:flex-end;gap:8px">
+        ${canSendRelief(x) ? html`<button class="btn ${x.relief && !x.relief.rider ? 'danger solid' : ''}" data-send-relief="${x.id}">${ic('bike', 'sm')} ${x.relief?.rider ? 'Change relief rider' : 'Send relief rider'}</button>` : ''}
         ${x.status === 'open' ? html`<button class="btn" data-ack="${x.id}" data-busy=" Saving…">${ic('check', 'sm')} Acknowledge</button>` : ''}
         <button class="btn primary" data-resolve="${x.id}">${ic('checkCircle', 'sm')} Resolve</button></div>` : ''}
     </section>`;
@@ -80,6 +94,38 @@ export async function render(el, ctx) {
       try { await api.post(`/api/incidents/${b.dataset.ack}/ack`); toast('Acknowledged. The rider has been told.'); await load(); paint(); ctx.refreshBadges(); }
       catch (err) { toast(err.message, 'err'); }
     })));
+    el.querySelectorAll('[data-ask-relief]').forEach((b) => b.addEventListener('click', async () => {
+      const x = list.find((i) => i.id === +b.dataset.askRelief);
+      const note = await openModal({
+        title: 'Request another rider', subtitle: `Dispatch will send someone to finish ${x.request.ref}.`, iconName: 'bike',
+        body: html`<div class="field"><label for="rl-n">Note for dispatch <span class="muted">(optional)</span></label><input class="input" id="rl-n" name="note" maxlength="300" placeholder="e.g. Parcel is with me at the Total petrol station, Museum Hill"></div>`,
+        actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn danger solid" type="submit">${ic('send', 'sm')} Send request</button>`,
+        onMount: ({ form, close }) => form.addEventListener('submit', (e) => { e.preventDefault(); close({ note: form.note.value.trim() || null }); }),
+      });
+      if (!note) return;
+      try { await api.post(`/api/incidents/${x.id}/relief`, note); toast('Dispatch has been asked to send another rider.'); await load(); paint(); }
+      catch (err) { toast(err.message, 'err'); }
+    }));
+    el.querySelectorAll('[data-send-relief]').forEach((b) => b.addEventListener('click', async () => {
+      const x = list.find((i) => i.id === +b.dataset.sendRelief);
+      const stats = await api.get('/api/stats').catch(() => null);
+      const pool = (stats?.riders || []).filter((r) => r.onShift && r.id !== x.requestRiderId);
+      if (!pool.length) { toast('No other rider is clocked in right now.', 'warn'); return; }
+      const label = (r) => `${r.name}${r.availability ? ` · ${String(r.availability).replace('_', ' ')}` : ''}${r.openJobs ? ` · ${r.openJobs} open job${r.openJobs === 1 ? '' : 's'}` : ''}`;
+      const pick = await openModal({
+        title: `Send a rider to finish ${x.request.ref}`, subtitle: x.requestStatus === 'collected' ? `The items are with ${x.rider.name}; the new rider collects them and completes the handover.` : `${x.rider.name} hasn't collected yet; the new rider does the pickup.`, iconName: 'bike',
+        body: html`<div class="field"><label for="rl-r">Relief rider</label><select class="input" id="rl-r" name="riderId" required>
+          ${pool.sort((a, b) => (a.availability === 'available' ? 0 : 1) - (b.availability === 'available' ? 0 : 1)).map((r) => html`<option value="${r.id}">${label(r)}</option>`)}</select></div>`,
+        actions: html`<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">${ic('send', 'sm')} Send rider</button>`,
+        onMount: ({ form, close }) => form.addEventListener('submit', (e) => { e.preventDefault(); close(Number(form.riderId.value)); }),
+      });
+      if (!pick) return;
+      try {
+        await api.post(`/api/incidents/${x.id}/relief/assign`, { riderId: pick });
+        toast(`${pool.find((r) => r.id === pick).name} is taking over ${x.request.ref}. Both riders have been told.`);
+        await load(); paint(); ctx.refreshBadges();
+      } catch (err) { toast(err.message, 'err'); }
+    }));
     el.querySelectorAll('[data-resolve]').forEach((b) => b.addEventListener('click', async () => {
       const res = await openModal({
         title: 'Resolve incident', subtitle: '', iconName: 'checkCircle',

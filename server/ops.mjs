@@ -486,10 +486,14 @@ export function registerOps(k) {
     location: i.lat != null ? { lat: i.lat, lng: i.lng, accuracy: i.accuracy } : null, occurredAt: i.occurred_at, createdAt: i.created_at,
     rider: { id: i.rider_id, name: i.rider_name, phone: i.rider_phone ?? null }, request: i.request_id ? { id: i.request_id, ref: refOf(i.request_id) } : null,
     acknowledgedBy: i.ack_name || null, acknowledgedAt: i.acknowledged_at, resolvedBy: i.res_name || null, resolvedAt: i.resolved_at, resolution: i.resolution,
+    requestStatus: i.request_status || null, requestRiderId: i.request_rider_id ?? null,
+    relief: i.relief_requested_at || i.relief_rider_id ? { requestedAt: i.relief_requested_at, note: i.relief_note, rider: i.relief_rider_id ? { id: i.relief_rider_id, name: i.relief_name } : null, assignedBy: i.relief_by_name || null, assignedAt: i.relief_assigned_at } : null,
     media: media.map((m) => ({ id: m.id, kind: m.kind, mime: m.mime, size: m.size, url: `/api/incidents/${i.id}/media/${m.id}`, createdAt: m.created_at })),
   });
-  const INCIDENT_SELECT = `SELECT i.*, u.name AS rider_name, u.phone AS rider_phone, a.name AS ack_name, z.name AS res_name FROM incidents i
-    JOIN users u ON u.id = i.rider_id LEFT JOIN users a ON a.id = i.acknowledged_by LEFT JOIN users z ON z.id = i.resolved_by`;
+  const INCIDENT_SELECT = `SELECT i.*, u.name AS rider_name, u.phone AS rider_phone, a.name AS ack_name, z.name AS res_name,
+    rl.name AS relief_name, rb.name AS relief_by_name, rq.status AS request_status, rq.rider_id AS request_rider_id FROM incidents i
+    JOIN users u ON u.id = i.rider_id LEFT JOIN users a ON a.id = i.acknowledged_by LEFT JOIN users z ON z.id = i.resolved_by
+    LEFT JOIN users rl ON rl.id = i.relief_rider_id LEFT JOIN users rb ON rb.id = i.relief_assigned_by LEFT JOIN requests rq ON rq.id = i.request_id`;
   const mediaOf = (ids) => {
     const m = new Map(ids.map((x) => [x, []]));
     if (ids.length) {
@@ -512,7 +516,7 @@ export function registerOps(k) {
     if (!isNew) return;
     const rider = userRow(user.id);
     const mapUrl = incident.lat != null ? `https://maps.google.com/?q=${incident.lat.toFixed(5)},${incident.lng.toFixed(5)}` : null;
-    const tpl = TEMPLATES.emergency({ rider: rider.name, phone: rider.phone, type: INCIDENT_TYPES[incident.type], ref: incident.request_id ? refOf(incident.request_id) : null, mapUrl });
+    const tpl = TEMPLATES.emergency({ rider: rider.name, phone: rider.phone, type: INCIDENT_TYPES[incident.type], ref: incident.request_id ? refOf(incident.request_id) : null, mapUrl, relief: !!incident.relief_requested_at });
     notifier.notify({
       users: staffUsers(user.company_id), event: 'emergency', ...tpl, linkPath: `/incidents/${incident.id}`, incidentId: incident.id, requestId: incident.request_id,
       critical: true, immediateSms: incident.severity === 'critical', dedupe: `incident:${incident.id}`,
@@ -542,11 +546,13 @@ export function registerOps(k) {
     const accuracy = num(body.accuracy, 0, 100000, 'Accuracy');
     let occurredAt = isoDate(body.occurredAt, 'Time of the incident') || iso();
     if (new Date(occurredAt) > now() + 5 * 60e3 || new Date(occurredAt) < now() - 7 * 864e5) occurredAt = iso();
+    const needRelief = body.needRelief === true && requestId != null;
     const photos = Array.isArray(body.photos) ? body.photos.slice(0, 4).map((p, i) => readImage(p, `Photo ${i + 1}`, { required: true })) : [];
     const id = tx(db, () => {
-      const r = st(`INSERT INTO incidents (company_id, client_id, rider_id, request_id, type, severity, description, lat, lng, accuracy, occurred_at, created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(user.company_id, clientId, user.id, requestId, type, SEVERITY[type], description, lat, lng, accuracy, occurredAt, iso());
+      const r = st(`INSERT INTO incidents (company_id, client_id, rider_id, request_id, type, severity, description, lat, lng, accuracy, occurred_at, created_at, relief_requested_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(user.company_id, clientId, user.id, requestId, type, SEVERITY[type], description, lat, lng, accuracy, occurredAt, iso(), needRelief ? iso() : null);
       const iid = Number(r.lastInsertRowid);
+      if (needRelief) logActivity(user, requestId, 'relief_requested', `${user.name} asked for another rider to finish ${refOf(requestId)}`, { incidentId: iid });
       photos.forEach((p, i) => st(`INSERT INTO incident_media (incident_id, company_id, client_id, kind, mime, size, data, user_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)`)
         .run(iid, user.company_id, `${clientId || iid}:p${i}`, 'photo', p.mime, p.data.length, p.data, user.id, iso()));
       logActivity(user, requestId, 'incident', `${user.name} reported ${INCIDENT_TYPES[type]}${description ? `: ${description.slice(0, 120)}` : ''}`, { incidentId: iid, type });
@@ -611,6 +617,31 @@ export function registerOps(k) {
     if (!m) throw notFound('File not found.');
     return { __binary: Buffer.from(m.data), type: m.mime, ranges: true };
   });
+  // The rider can't finish the delivery after an incident: ask dispatch to send another rider.
+  route('POST', '/api/incidents/:id/relief', ({ user, params, body }) => {
+    needRole(user, ['rider']);
+    const i = visibleIncident(user, intId(params.id, 'incident'));
+    if (i.rider_id !== user.id) throw forbidden();
+    if (!i.request_id) throw bad('This report is not linked to a delivery.');
+    if (i.request_rider_id !== user.id || !['assigned', 'collected'].includes(i.request_status)) {
+      throw new HttpError(409, 'bad_state', 'This delivery is no longer yours to hand over.');
+    }
+    if (i.relief_requested_at) return { incident: incidentOut(i, mediaOf([i.id]).get(i.id)), duplicate: true };
+    const note = str(body.note, { max: 300, label: 'Note' });
+    const ref = refOf(i.request_id);
+    st('UPDATE incidents SET relief_requested_at = ?, relief_note = ? WHERE id = ?').run(iso(), note, i.id);
+    logActivity(user, i.request_id, 'relief_requested', `${user.name} asked for another rider to finish ${ref}${note ? `: ${note}` : ''}`, { incidentId: i.id });
+    notifier.notify({
+      users: staffUsers(user.company_id), event: 'emergency', title: `Relief rider needed: ${ref}`,
+      body: `${user.name} can't finish ${ref} after ${INCIDENT_TYPES[i.type]}. Send another rider.`,
+      sms: `${user.name} needs another rider to finish ${ref}. Open the app to send one.`,
+      linkPath: `/incidents/${i.id}`, incidentId: i.id, requestId: i.request_id, critical: true, dedupe: `relief:${i.id}`,
+    });
+    hub.publish(user.company_id, 'incident', { id: i.id });
+    const fresh = st(`${INCIDENT_SELECT} WHERE i.id = ?`).get(i.id);
+    return { incident: incidentOut(fresh, mediaOf([i.id]).get(i.id)) };
+  });
+
   route('POST', '/api/incidents/:id/:action', ({ user, params, body }) => {
     const action = params.action;
     if (!['ack', 'resolve'].includes(action)) throw notFound();
@@ -715,6 +746,43 @@ export function registerOps(k) {
     notifier.notify({ users: target, event: 'overtime', ...tpl, sms: byRider ? tpl.sms : null, linkPath: '/shifts', dedupe: `ot-decide:${o.id}` });
     hub.publish(user.company_id, 'shifts', { riderId: o.rider_id });
     return { overtime: overtimeOut(st(`${OT_SELECT} WHERE o.id = ?`).get(o.id)) };
+  });
+  // Approve overtime a rider already worked without asking first.
+  // A finished shift: mark all of its overtime approved.
+  route('POST', '/api/shifts/:id/approve-overtime', ({ user, params }) => {
+    needWriter(user);
+    const s = st(`SELECT s.*, u.name AS rider_name FROM shifts s JOIN users u ON u.id = s.rider_id WHERE s.id = ? AND s.company_id = ?`).get(intId(params.id, 'shift'), user.company_id);
+    if (!s) throw notFound('Shift not found.');
+    const planned = s.planned_minutes ?? Math.round(settings(user.company_id).shift_hours * 60);
+    const overtime = s.overtime_minutes ?? Math.max(0, minutesSince(s.starts_at, new Date(s.ends_at).getTime()) - planned);
+    const unapproved = overtime - Math.min(overtime, s.approved_overtime_minutes ?? 0);
+    if (unapproved <= 0) throw new HttpError(409, 'nothing_to_approve', 'This shift has no unapproved overtime.');
+    st('UPDATE shifts SET overtime_minutes = ?, approved_overtime_minutes = ? WHERE id = ?').run(overtime, overtime, s.id);
+    logActivity(user, null, 'overtime_approved', `${user.name} approved ${unapproved} min overtime worked by ${s.rider_name}`);
+    notifier.notify({ users: [userRow(s.rider_id)], event: 'overtime', ...TEMPLATES.overtimeDecision({ status: 'approved', minutes: unapproved, by: user.name }), linkPath: '/shifts', dedupe: `ot-shift:${s.id}` });
+    hub.publish(user.company_id, 'shifts', { riderId: s.rider_id });
+    return { approvedMinutes: unapproved };
+  });
+  // A shift in progress: approve the minutes already worked past the allowance.
+  route('POST', '/api/riders/:id/overtime/approve-worked', ({ user, params }) => {
+    needWriter(user);
+    const rider = st(`SELECT * FROM users WHERE id = ? AND company_id = ? AND role = 'rider'`).get(intId(params.id, 'rider'), user.company_id);
+    if (!rider) throw notFound('Rider not found.');
+    if (!rider.on_shift) throw new HttpError(409, 'off_shift', `${rider.name} is not clocked in.`);
+    const t = shiftTotals(rider);
+    const unapproved = t.overtimeMinutes - t.approvedMinutes;
+    if (unapproved <= 0) throw new HttpError(409, 'nothing_to_approve', `${rider.name} has no unapproved overtime.`);
+    const at = iso();
+    tx(db, () => {
+      st(`UPDATE overtime SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = 'Replaced by approval of time worked' WHERE rider_id = ? AND shift_started_at = ? AND status = 'pending'`)
+        .run(user.id, at, rider.id, rider.on_shift_since);
+      st(`INSERT INTO overtime (company_id, rider_id, shift_started_at, minutes, reason, requested_by, status, decided_by, decided_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+        .run(rider.company_id, rider.id, rider.on_shift_since, unapproved, 'Overtime already worked', user.id, 'approved', user.id, at, at);
+    });
+    logActivity(user, null, 'overtime_approved', `${user.name} approved ${unapproved} min overtime worked by ${rider.name}`);
+    notifier.notify({ users: [rider], event: 'overtime', ...TEMPLATES.overtimeDecision({ status: 'approved', minutes: unapproved, by: user.name }), linkPath: '/shifts', dedupe: `ot-worked:${rider.id}:${at}` });
+    hub.publish(user.company_id, 'shifts', { riderId: rider.id });
+    return { approvedMinutes: unapproved };
   });
   route('GET', '/api/overtime', ({ user, query }) => {
     if (!isStaff(user) && user.role !== 'rider') throw forbidden();

@@ -1559,6 +1559,40 @@ export function createApp({
     securityHeaders: SECURITY_HEADERS, proofBodyLimit: PROOF_BODY_LIMIT,
   });
 
+  // Relief rider: after an incident, dispatch hands the delivery to another rider, even if the items were
+  // already collected (the relief rider picks them up from the first rider and records the handover).
+  route('POST', '/api/incidents/:id/relief/assign', ({ user, params, body }) => {
+    needRole(user, STAFF);
+    needWriter(user);
+    const inc = st('SELECT * FROM incidents WHERE id = ? AND company_id = ?').get(intId(params.id, 'incident'), user.company_id);
+    if (!inc) throw notFound('Incident not found.');
+    if (!inc.request_id) throw bad('This report is not linked to a delivery.');
+    const row = getVisibleRequestRow(user, inc.request_id);
+    if (!['assigned', 'collected'].includes(row.status)) throw new HttpError(409, 'bad_state', 'This delivery is already finished or cancelled.');
+    const rider = getRider(user, intId(body.riderId, 'rider'));
+    if (rider.id === row.rider_id) throw bad(`${rider.name} already has this delivery.`);
+    if (!rider.on_shift) throw bad(`${rider.name} is not clocked in.`);
+    const from = row.rider_id ? st('SELECT * FROM users WHERE id = ?').get(row.rider_id) : null;
+    const ref = refOf(row.id);
+    const t = iso();
+    tx(db, () => {
+      bump(user, row.id, row.version, `rider_id = ?, run_id = NULL, assigned_at = ?`, [rider.id, t]);
+      st(`UPDATE incidents SET relief_rider_id = ?, relief_assigned_by = ?, relief_assigned_at = ?, relief_requested_at = COALESCE(relief_requested_at, ?),
+        status = CASE WHEN status = 'open' THEN 'acknowledged' ELSE status END, acknowledged_by = COALESCE(acknowledged_by, ?), acknowledged_at = COALESCE(acknowledged_at, ?)
+        WHERE id = ?`).run(rider.id, user.id, t, t, user.id, t, inc.id);
+      logActivity(user, row.id, 'relief_assigned', `${user.name} sent ${rider.name} to take over ${ref}${from ? ` from ${from.name}` : ''} after an incident${row.status === 'collected' ? ' (collect the items from the first rider)' : ''}`, { incidentId: inc.id });
+      if (rider.break_since) st('UPDATE users SET break_since = NULL WHERE id = ?').run(rider.id);
+    });
+    background(notifyRider(row.id));
+    ops.events.assigned(row.id, rider);
+    if (from) {
+      notifier.notify({ users: [from], event: 'incident_ack', title: `${rider.name} is coming for ${ref}`, body: `${rider.name} will take over ${ref}${row.status === 'collected' ? ' and collect the items from you' : ''}.`,
+        sms: `${rider.name} is coming to take over ${ref}${row.status === 'collected' ? ' and collect the items from you' : ''}.`, linkPath: '/jobs', incidentId: inc.id, requestId: row.id, critical: true, dedupe: `relief-sent:${inc.id}:${rider.id}` });
+    }
+    hub.publish(user.company_id, 'incident', { id: inc.id });
+    return { request: getVisibleRequest(user, row.id) };
+  });
+
   // ---------- HTTP plumbing ----------
   function send(res, status, data, headers = {}) {
     const body = JSON.stringify(data);
